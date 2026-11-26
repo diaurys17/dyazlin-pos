@@ -21,8 +21,8 @@ const DEFAULT_SIZES = ['S', 'M', 'L', 'XL'];
 const DEFAULT_COLORS = ['Blanco', 'Negro', 'Vino', 'Beige'];
 
 export function InventoryScreen({ repo, user }: InventoryScreenProps) {
-  const canSeeCosts = canPerformAction(user.rol, 'VER_COSTOS_GANANCIAS');
-  const canEditProducts = canPerformAction(user.rol, 'EDITAR_PRODUCTOS_PRECIOS');
+  const canSeeCosts = canPerformAction(user, 'VER_COSTOS_GANANCIAS');
+  const canEditProducts = canPerformAction(user, 'EDITAR_PRODUCTOS_PRECIOS');
 
   const [productos, setProductos] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);

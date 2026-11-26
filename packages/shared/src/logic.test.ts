@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assertCanDeleteUsuario,
   calculateCartTotals,
   calculateCashChange,
   calculateCuadreVariance,
   canPerformAction,
+  compactCustomPermissions,
   generateCompactBarcode,
+  prepareUsuarioSave,
 } from './logic';
 import { buildDigitalBoutiqueInvoiceHtml, buildEscPosReceipt, buildTsplLabels } from './templates';
-import type { Producto, Venta } from './types';
+import type { Producto, Usuario, Venta } from './types';
 
 const sampleProduct: Producto = {
   id: 'p1',
@@ -82,10 +85,72 @@ describe('Lógica de negocio D\'Yazlin POS', () => {
     expect(cuadre.diferencia_total).toBe(-100);
   });
 
-  it('separa permisos estrictamente entre ADMIN y CAJERA', () => {
+  it('separa permisos estrictamente entre roles y respeta permisos personalizados', () => {
     expect(canPerformAction('ADMIN', 'VER_COSTOS_GANANCIAS')).toBe(true);
+    expect(canPerformAction('SUPERVISOR', 'ANULAR_VENTA')).toBe(true);
+    expect(canPerformAction('SUPERVISOR', 'VER_REPORTES_FINANCIEROS')).toBe(false);
     expect(canPerformAction('CAJERA', 'VER_COSTOS_GANANCIAS')).toBe(false);
     expect(canPerformAction('TIKTOK', 'ANULAR_VENTA')).toBe(false);
+
+    expect(
+      canPerformAction(
+        { rol: 'CAJERA', permisos: { EDITAR_PRODUCTOS_PRECIOS: true } },
+        'EDITAR_PRODUCTOS_PRECIOS'
+      )
+    ).toBe(true);
+    expect(
+      canPerformAction({ rol: 'SUPERVISOR', permisos: { ANULAR_VENTA: false } }, 'ANULAR_VENTA')
+    ).toBe(false);
+    expect(compactCustomPermissions('CAJERA', { EDITAR_PRODUCTOS_PRECIOS: false })).toBeNull();
+  });
+
+  it('protege al admin principal y conserva el PIN al editar sin cambiar clave', () => {
+    const rootAdmin: Usuario = {
+      id: '11111111-1111-1111-1111-111111111111',
+      nombre: 'Administradora',
+      username: 'duena',
+      pin_caja: '9999',
+      rol: 'ADMIN',
+      activo: true,
+      telefono: '',
+      notas: '',
+      permisos: null,
+      es_protegido: true,
+      ultimo_acceso: null,
+      created_at: '2026-11-26T00:00:00Z',
+      updated_at: '2026-11-26T00:00:00Z',
+    };
+    const cashier: Usuario = {
+      ...rootAdmin,
+      id: '33333333-3333-3333-3333-333333333333',
+      nombre: 'Cajero',
+      username: 'caja1',
+      pin_caja: '0001',
+      rol: 'CAJERA',
+      es_protegido: false,
+    };
+
+    const editedAdmin = prepareUsuarioSave(
+      { id: rootAdmin.id, nombre: 'Dueña Principal', username: 'duena', rol: 'ADMIN' },
+      [rootAdmin, cashier],
+      '2026-11-26T01:00:00Z',
+      () => 'unused'
+    );
+    expect(editedAdmin.pin_caja).toBe('9999');
+    expect(editedAdmin.nombre).toBe('Dueña Principal');
+
+    expect(() =>
+      prepareUsuarioSave(
+        { id: rootAdmin.id, nombre: 'Admin', username: 'duena', rol: 'CAJERA' },
+        [rootAdmin, cashier],
+        '2026-11-26T01:00:00Z',
+        () => 'unused'
+      )
+    ).toThrow(/protegido/i);
+
+    expect(() =>
+      assertCanDeleteUsuario(rootAdmin, 'other-id', [rootAdmin, cashier])
+    ).toThrow(/no se puede eliminar/i);
   });
 
   it('genera códigos compactos aptos para etiquetas de 1.25 x 1.00', () => {

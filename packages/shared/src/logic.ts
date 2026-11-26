@@ -2,29 +2,300 @@ import type {
   AccionPermiso,
   CartItemInput,
   ModoFiscal,
+  PermisosPersonalizados,
   Producto,
   RolUsuario,
+  SaveUsuarioInput,
   TurnoCaja,
+  Usuario,
 } from './types';
 
+const ALL_PERMISSIONS: AccionPermiso[] = [
+  'VER_COSTOS_GANANCIAS',
+  'EDITAR_PRODUCTOS_PRECIOS',
+  'ANULAR_VENTA',
+  'AUTORIZAR_DEVOLUCION',
+  'DESCUENTO_ILIMITADO',
+  'GESTIONAR_USUARIOS',
+  'CONFIGURAR_SISTEMA',
+  'VER_REPORTES_FINANCIEROS',
+  'ABRIR_GAVETA_MANUAL',
+];
+
 export const ROLE_PERMISSIONS: Record<RolUsuario, Set<AccionPermiso>> = {
-  ADMIN: new Set<AccionPermiso>([
-    'VER_COSTOS_GANANCIAS',
+  ADMIN: new Set<AccionPermiso>(ALL_PERMISSIONS),
+  SUPERVISOR: new Set<AccionPermiso>([
     'EDITAR_PRODUCTOS_PRECIOS',
     'ANULAR_VENTA',
     'AUTORIZAR_DEVOLUCION',
     'DESCUENTO_ILIMITADO',
-    'GESTIONAR_USUARIOS',
-    'CONFIGURAR_SISTEMA',
-    'VER_REPORTES_FINANCIEROS',
     'ABRIR_GAVETA_MANUAL',
   ]),
   CAJERA: new Set<AccionPermiso>([]),
   TIKTOK: new Set<AccionPermiso>([]),
 };
 
-export function canPerformAction(rol: RolUsuario, accion: AccionPermiso): boolean {
-  return ROLE_PERMISSIONS[rol]?.has(accion) ?? false;
+export const ROLE_LABELS: Record<RolUsuario, string> = {
+  ADMIN: 'Administrador',
+  SUPERVISOR: 'Supervisor',
+  CAJERA: 'Cajero',
+  TIKTOK: 'TikTok & Envíos',
+};
+
+export const ROLE_DESCRIPTIONS: Record<RolUsuario, string> = {
+  ADMIN: 'Control total del negocio: reportes, costos, configuración y gestión de usuarios.',
+  SUPERVISOR: 'Encargado de tienda: puede editar prendas, anular tickets, autorizar cambios y descuentos.',
+  CAJERA: 'Operación diaria de caja: cobrar, abrir/cerrar su turno, pedidos, clientas e inventario.',
+  TIKTOK: 'Enfocado en pedidos de TikTok Live, apartados, envíos y consulta de stock.',
+};
+
+export const PERMISSION_DEFINITIONS: Array<{
+  key: AccionPermiso;
+  label: string;
+  description: string;
+}> = [
+  {
+    key: 'EDITAR_PRODUCTOS_PRECIOS',
+    label: 'Crear y editar prendas / precios',
+    description: 'Agregar ropa, lotes, ajustar inventario y modificar precios.',
+  },
+  {
+    key: 'DESCUENTO_ILIMITADO',
+    label: 'Descuentos sin límite de cajera',
+    description: 'Aplicar cualquier descuento o precio manual sin pedir PIN de admin.',
+  },
+  {
+    key: 'ABRIR_GAVETA_MANUAL',
+    label: 'Abrir gaveta manualmente',
+    description: 'Abrir el cajón de dinero sin realizar una venta en efectivo.',
+  },
+  {
+    key: 'AUTORIZAR_DEVOLUCION',
+    label: 'Autorizar cambios y vales',
+    description: 'Emitir notas de crédito y devoluciones de prendas directamente.',
+  },
+  {
+    key: 'ANULAR_VENTA',
+    label: 'Anular ventas y tickets',
+    description: 'Cancelar facturas ya cobradas y devolver prendas al stock.',
+  },
+  {
+    key: 'VER_COSTOS_GANANCIAS',
+    label: 'Ver costos y márgenes de ganancia',
+    description: 'Visualizar el costo de compra de cada prenda en inventario.',
+  },
+  {
+    key: 'VER_REPORTES_FINANCIEROS',
+    label: 'Dashboard y reportes financieros',
+    description: 'Ver totales de ventas, utilidad neta y diferencias de cuadre.',
+  },
+  {
+    key: 'GESTIONAR_USUARIOS',
+    label: 'Gestionar usuarios y roles',
+    description: 'Crear, editar, suspender o eliminar empleados y asignar permisos.',
+  },
+  {
+    key: 'CONFIGURAR_SISTEMA',
+    label: 'Configurar tienda e impresoras',
+    description: 'Cambiar datos del negocio, impresoras, pie de ticket y actualizaciones.',
+  },
+];
+
+export type PermissionSubject =
+  | RolUsuario
+  | Pick<Usuario, 'rol' | 'permisos'>
+  | null
+  | undefined;
+
+export function getEffectivePermissions(subject: PermissionSubject): Set<AccionPermiso> {
+  if (!subject) return new Set<AccionPermiso>();
+  if (typeof subject === 'string') {
+    return new Set(ROLE_PERMISSIONS[subject] ?? []);
+  }
+  if (subject.rol === 'ADMIN') {
+    return new Set(ALL_PERMISSIONS);
+  }
+  const effective = new Set<AccionPermiso>(ROLE_PERMISSIONS[subject.rol] ?? []);
+  if (subject.permisos) {
+    for (const key of ALL_PERMISSIONS) {
+      const override = subject.permisos[key];
+      if (override === true) effective.add(key);
+      else if (override === false) effective.delete(key);
+    }
+  }
+  return effective;
+}
+
+export function canPerformAction(subject: PermissionSubject, accion: AccionPermiso): boolean {
+  return getEffectivePermissions(subject).has(accion);
+}
+
+export function buildPermissionMapForRole(
+  rol: RolUsuario,
+  overrides?: PermisosPersonalizados | null
+): Record<AccionPermiso, boolean> {
+  const effective = getEffectivePermissions({ rol, permisos: overrides ?? null });
+  const map = {} as Record<AccionPermiso, boolean>;
+  for (const key of ALL_PERMISSIONS) {
+    map[key] = effective.has(key);
+  }
+  return map;
+}
+
+export function compactCustomPermissions(
+  rol: RolUsuario,
+  selected: Partial<Record<AccionPermiso, boolean>> | null | undefined
+): PermisosPersonalizados | null {
+  if (rol === 'ADMIN' || !selected) return null;
+  const defaults = ROLE_PERMISSIONS[rol] ?? new Set<AccionPermiso>();
+  const diff: PermisosPersonalizados = {};
+  let hasDiff = false;
+  for (const key of ALL_PERMISSIONS) {
+    const defaultVal = defaults.has(key);
+    const chosenVal = selected[key];
+    if (typeof chosenVal === 'boolean' && chosenVal !== defaultVal) {
+      diff[key] = chosenVal;
+      hasDiff = true;
+    }
+  }
+  return hasDiff ? diff : null;
+}
+
+export function normalizeUsername(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, '')
+    .replace(/[^a-z0-9._-]/g, '');
+}
+
+export function isValidPin(pin: string): boolean {
+  return /^\d{4,6}$/.test(pin.trim());
+}
+
+export function generateRandomPin(): string {
+  let code = '';
+  do {
+    code = String(Math.floor(1000 + Math.random() * 9000));
+  } while (code === '1234' || code === '0000' || /^(\d)\1{3}$/.test(code));
+  return code;
+}
+
+export function prepareUsuarioSave(
+  input: SaveUsuarioInput,
+  allUsers: Usuario[],
+  nowIso: string,
+  generateId: () => string
+): Usuario {
+  const nombre = input.nombre.trim();
+  if (nombre.length < 2) {
+    throw new Error('El nombre completo debe tener al menos 2 caracteres.');
+  }
+
+  const username = normalizeUsername(input.username);
+  if (username.length < 3 || username.length > 24) {
+    throw new Error('El usuario debe tener entre 3 y 24 caracteres (letras minúsculas, números, punto o guion).');
+  }
+
+  const existing = input.id ? allUsers.find((u) => u.id === input.id) : undefined;
+  if (input.id && !existing) {
+    throw new Error('El usuario que intentas modificar ya no existe.');
+  }
+
+  const targetId = existing?.id ?? generateId();
+  const duplicate = allUsers.find(
+    (u) => u.username.trim().toLowerCase() === username && u.id !== targetId
+  );
+  if (duplicate) {
+    throw new Error(`El usuario "@${username}" ya está asignado a ${duplicate.nombre}.`);
+  }
+
+  const rawPin = (input.pin_caja ?? '').trim();
+  let finalPin = existing?.pin_caja ?? '';
+  if (!existing) {
+    if (!isValidPin(rawPin)) {
+      throw new Error('El PIN de acceso debe tener entre 4 y 6 dígitos numéricos.');
+    }
+    finalPin = rawPin;
+  } else if (rawPin.length > 0) {
+    if (!isValidPin(rawPin)) {
+      throw new Error('El nuevo PIN debe tener entre 4 y 6 dígitos numéricos.');
+    }
+    finalPin = rawPin;
+  }
+
+  const activo = input.activo ?? existing?.activo ?? true;
+  const esProtegido = existing?.es_protegido ?? false;
+
+  if (esProtegido) {
+    if (input.rol !== 'ADMIN') {
+      throw new Error('El Administrador principal está protegido y debe conservar el rol Administrador.');
+    }
+    if (!activo) {
+      throw new Error('El Administrador principal está protegido y no se puede suspender.');
+    }
+  }
+
+  if (existing && existing.rol === 'ADMIN' && existing.activo && (input.rol !== 'ADMIN' || !activo)) {
+    const hasOtherActiveAdmin = allUsers.some(
+      (u) => u.id !== existing.id && u.rol === 'ADMIN' && u.activo
+    );
+    if (!hasOtherActiveAdmin) {
+      throw new Error('Debe permanecer al menos un Administrador activo en el sistema.');
+    }
+  }
+
+  let permisos: PermisosPersonalizados | null = null;
+  if (input.rol !== 'ADMIN') {
+    if (input.permisos !== undefined) {
+      permisos = compactCustomPermissions(input.rol, input.permisos);
+    } else if (existing && existing.rol === input.rol) {
+      permisos = existing.permisos;
+    }
+  }
+
+  return {
+    id: targetId,
+    nombre,
+    username,
+    pin_caja: finalPin,
+    rol: input.rol,
+    activo,
+    telefono: (input.telefono ?? existing?.telefono ?? '').trim(),
+    notas: (input.notas ?? existing?.notas ?? '').trim(),
+    permisos,
+    es_protegido: esProtegido,
+    ultimo_acceso: existing?.ultimo_acceso ?? null,
+    created_at: existing?.created_at ?? nowIso,
+    updated_at: nowIso,
+  };
+}
+
+export function assertCanDeleteUsuario(
+  target: Usuario | undefined,
+  actorId: string,
+  allUsers: Usuario[]
+): Usuario {
+  if (!target) {
+    throw new Error('El usuario no existe o ya fue eliminado.');
+  }
+  if (target.id === actorId) {
+    throw new Error('No puedes eliminar ni dar de baja tu propio usuario mientras tienes sesión abierta.');
+  }
+  if (target.es_protegido) {
+    throw new Error('El Administrador principal no se puede eliminar, solo modificar.');
+  }
+  if (target.rol === 'ADMIN' && target.activo) {
+    const hasOtherActiveAdmin = allUsers.some(
+      (u) => u.id !== target.id && u.rol === 'ADMIN' && u.activo
+    );
+    if (!hasOtherActiveAdmin) {
+      throw new Error('No se puede eliminar al único Administrador activo del sistema.');
+    }
+  }
+  return target;
 }
 
 export function roundMoney(value: number): number {

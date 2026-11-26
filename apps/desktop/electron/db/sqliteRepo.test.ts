@@ -65,9 +65,84 @@ describe('SqlitePosStore (Offline-First)', () => {
     expect(store.getPendingSyncCount()).toBeGreaterThanOrEqual(3);
   });
 
+  it('inicia con solo 2 usuarios fundamentales y permite crear, editar, proteger admin y quitar usuarios', () => {
+    const store = createTempStore();
+    const iniciales = store.listUsuarios();
+    expect(iniciales).toHaveLength(2);
+    expect(iniciales.map((u) => u.username).sort()).toEqual(['caja1', 'duena']);
+
+    const rootAdmin = store.loginWithPin('duena', '1234');
+    expect(rootAdmin.es_protegido).toBe(true);
+    expect(rootAdmin.ultimo_acceso).not.toBeNull();
+
+    // Se puede modificar el admin (incluyendo nombre/PIN), sin perder su protección
+    const adminEditado = store.saveUsuario({
+      id: rootAdmin.id,
+      nombre: 'Yazz Admin',
+      username: 'duena',
+      rol: 'ADMIN',
+      telefono: '8095550000',
+    });
+    expect(adminEditado.nombre).toBe('Yazz Admin');
+    expect(adminEditado.pin_caja).toBe('1234');
+
+    // No se puede eliminar ni desactivar al admin principal
+    expect(() => store.deleteUsuario(rootAdmin.id, '33333333-3333-3333-3333-333333333333')).toThrow(
+      /no se puede eliminar/i
+    );
+    expect(() =>
+      store.saveUsuario({
+        id: rootAdmin.id,
+        nombre: 'Yazz Admin',
+        username: 'duena',
+        rol: 'ADMIN',
+        activo: false,
+      })
+    ).toThrow(/no se puede suspender/i);
+
+    // Admin crea usuario TikTok con permiso personalizado y luego se elimina limpio (sin historial)
+    const tiktokTemp = store.saveUsuario({
+      nombre: 'Asistente Temporal',
+      username: 'temp_tt',
+      pin_caja: '4567',
+      rol: 'TIKTOK',
+      permisos: { EDITAR_PRODUCTOS_PRECIOS: true },
+    });
+    expect(store.loginWithPin('temp_tt', '4567').permisos?.EDITAR_PRODUCTOS_PRECIOS).toBe(true);
+    const delClean = store.deleteUsuario(tiktokTemp.id, rootAdmin.id);
+    expect(delClean.mode).toBe('DELETED');
+    expect(store.listUsuarios().some((u) => u.id === tiktokTemp.id)).toBe(false);
+
+    // Si el usuario tiene ventas, quitarlo lo suspende automáticamente sin dañar los recibos
+    const caja = store.loginWithPin('caja1', '0001');
+    const prod = store.saveProducto({
+      nombre: 'Top Básico',
+      talla: 'S',
+      es_pieza_unica: false,
+      costo_compra: 100,
+      precio_detalle: 300,
+      precio_mayor: 250,
+      stock_total: 5,
+    });
+    store.crearVenta({
+      canal: 'TIENDA_FISICA',
+      usuario_id: caja.id,
+      items: [{ producto: prod, cantidad: 1, tipo_precio: 'DETALLE' }],
+      metodo_pago: 'EFECTIVO',
+    });
+    const delWithHistory = store.deleteUsuario(caja.id, rootAdmin.id);
+    expect(delWithHistory.mode).toBe('DEACTIVATED');
+    expect(() => store.loginWithPin('caja1', '0001')).toThrow();
+  });
+
   it('reserva stock en pedidos TikTok, permite cancelar liberando stock y facturar al completar', () => {
     const store = createTempStore();
-    const tiktokUser = store.loginWithPin('tiktok1', '0002');
+    const tiktokUser = store.saveUsuario({
+      nombre: 'Asistente TikTok',
+      username: 'tiktok1',
+      pin_caja: '0002',
+      rol: 'TIKTOK',
+    });
     const prod = store.saveProducto({
       nombre: 'Jean Stretch Azul',
       talla: '10',

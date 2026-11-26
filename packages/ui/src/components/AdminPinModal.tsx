@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react';
 import { Lock, X } from 'lucide-react';
-import type { PosRepository, Usuario } from '@yazlin/shared';
+import type { AccionPermiso, PosRepository, Usuario } from '@yazlin/shared';
 
 interface AdminPinModalProps {
   open: boolean;
   title: string;
   description: string;
+  requiredAction?: AccionPermiso;
   repo: PosRepository;
   onSuccess: (admin: Usuario) => void;
   onClose: () => void;
@@ -15,6 +16,7 @@ export function AdminPinModal({
   open,
   title,
   description,
+  requiredAction,
   repo,
   onSuccess,
   onClose,
@@ -30,9 +32,9 @@ export function AdminPinModal({
     setError(null);
     setLoading(true);
     try {
-      const admin = await repo.verifyAdminPin(pin);
+      const admin = await repo.verifyAdminPin(pin, requiredAction);
       if (!admin) {
-        setError('PIN de administrador inválido.');
+        setError('PIN sin autorización o incorrecto.');
         return;
       }
       setPin('');

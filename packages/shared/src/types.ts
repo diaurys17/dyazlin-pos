@@ -1,4 +1,4 @@
-export type RolUsuario = 'ADMIN' | 'CAJERA' | 'TIKTOK';
+export type RolUsuario = 'ADMIN' | 'SUPERVISOR' | 'CAJERA' | 'TIKTOK';
 
 export type ModoFiscal = 'INTERNO' | 'NCF' | 'ECF';
 
@@ -52,15 +52,39 @@ export interface TiendaConfig {
   updated_at: string;
 }
 
+export type PermisosPersonalizados = Partial<Record<AccionPermiso, boolean>>;
+
 export interface Usuario {
   id: string;
   nombre: string;
   username: string;
-  pin_caja: string; // Hash o PIN local de 4 dígitos para cambio ágil en caja
+  pin_caja: string; // PIN numérico de 4-6 dígitos para cambio ágil en caja
   rol: RolUsuario;
   activo: boolean;
+  telefono: string;
+  notas: string;
+  permisos: PermisosPersonalizados | null;
+  es_protegido: boolean;
+  ultimo_acceso: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface SaveUsuarioInput {
+  id?: string;
+  nombre: string;
+  username: string;
+  pin_caja?: string;
+  rol: RolUsuario;
+  activo?: boolean;
+  telefono?: string;
+  notas?: string;
+  permisos?: PermisosPersonalizados | null;
+}
+
+export interface DeleteUsuarioResult {
+  mode: 'DELETED' | 'DEACTIVATED';
+  message: string;
 }
 
 export interface Categoria {
@@ -359,8 +383,9 @@ export interface PosRepository {
   // Auth & Users
   loginWithPin(username: string, pin: string): Promise<Usuario>;
   listUsuarios(): Promise<Usuario[]>;
-  saveUsuario(usuario: Partial<Usuario> & { nombre: string; username: string; rol: RolUsuario }): Promise<Usuario>;
-  verifyAdminPin(pin: string): Promise<Usuario | null>;
+  saveUsuario(usuario: SaveUsuarioInput): Promise<Usuario>;
+  deleteUsuario(usuarioId: string, actorId: string): Promise<DeleteUsuarioResult>;
+  verifyAdminPin(pin: string, accionRequerida?: AccionPermiso): Promise<Usuario | null>;
 
   // Config & Categories
   getConfig(): Promise<TiendaConfig>;

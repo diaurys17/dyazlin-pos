@@ -20,7 +20,8 @@ export function createDesktopRepository(): PosRepository {
     loginWithPin: (u, p) => api.loginWithPin(u, p),
     listUsuarios: () => api.listUsuarios(),
     saveUsuario: (u) => api.saveUsuario(u),
-    verifyAdminPin: (p) => api.verifyAdminPin(p),
+    deleteUsuario: (id, actorId) => api.deleteUsuario(id, actorId),
+    verifyAdminPin: (p, a) => api.verifyAdminPin(p, a),
 
     getConfig: () => api.getConfig(),
     updateConfig: (patch) => api.updateConfig(patch),

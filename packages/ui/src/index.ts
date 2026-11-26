@@ -3,6 +3,7 @@ export * from './components/AdminPinModal';
 export * from './components/BarcodePreview';
 export * from './components/BrandLogo';
 export * from './components/DigitalInvoiceModal';
+export * from './components/UserManagementPanel';
 export * from './screens/LoginScreen';
 export * from './screens/PosScreen';
 export * from './screens/TiktokOrdersScreen';

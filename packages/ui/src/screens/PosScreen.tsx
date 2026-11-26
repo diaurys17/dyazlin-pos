@@ -249,7 +249,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
     }
   };
 
-  const handleCheckout = async () => {
+  const executeCheckout = async (discountAuthorized = false) => {
     if (cart.length === 0) return;
     if (config.cuadre_caja_obligatorio && !turnoActivo) {
       showToast('err', 'Debes abrir turno de caja antes de facturar.');
@@ -258,7 +258,8 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
 
     const descPct = summary.subtotal > 0 ? (descuentoGlobalRD / summary.subtotal) * 100 : 0;
     if (
-      !canPerformAction(user.rol, 'DESCUENTO_ILIMITADO') &&
+      !discountAuthorized &&
+      !canPerformAction(user, 'DESCUENTO_ILIMITADO') &&
       descPct > config.descuento_max_cajera_pct
     ) {
       setAdminModal({ open: true, action: 'DISCOUNT' });
@@ -347,6 +348,8 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
     }
   };
 
+  const handleCheckout = () => executeCheckout(false);
+
   return (
     <div className="flex h-full flex-col gap-4 lg:flex-row">
       {/* Modal Apertura de Turno */}
@@ -412,7 +415,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
           <button
             type="button"
             onClick={() => {
-              if (canPerformAction(user.rol, 'ABRIR_GAVETA_MANUAL')) {
+              if (canPerformAction(user, 'ABRIR_GAVETA_MANUAL')) {
                 repo.abrirGaveta().catch((e) => showToast('err', e.message));
               } else {
                 setAdminModal({ open: true, action: 'DRAWER' });
@@ -884,9 +887,10 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
         }
         description={
           adminModal.action === 'DRAWER'
-            ? 'Se requiere PIN de Dueña/Admin para abrir la gaveta sin venta.'
+            ? 'Se requiere PIN autorizado para abrir la gaveta sin venta.'
             : `El descuento supera el límite de ${config.descuento_max_cajera_pct}% permitido.`
         }
+        requiredAction={adminModal.action === 'DRAWER' ? 'ABRIR_GAVETA_MANUAL' : 'DESCUENTO_ILIMITADO'}
         repo={repo}
         onClose={() => setAdminModal((prev) => ({ ...prev, open: false }))}
         onSuccess={() => {
@@ -895,7 +899,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
           if (action === 'DRAWER') {
             repo.abrirGaveta().catch((e) => showToast('err', e.message));
           } else {
-            showToast('ok', 'Autorizado. Presiona Cobrar nuevamente.');
+            void executeCheckout(true);
           }
         }}
       />

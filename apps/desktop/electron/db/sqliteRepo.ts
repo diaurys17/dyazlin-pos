@@ -5,29 +5,35 @@ import { dirname } from 'node:path';
 // @ts-ignore node:sqlite está integrado en Node 22.5+ / Electron 35+
 import { DatabaseSync } from 'node:sqlite';
 import {
+  assertCanDeleteUsuario,
   calculateCartTotals,
   calculateCashChange,
   calculateCuadreVariance,
+  canPerformAction,
   generateCompactBarcode,
   generateUniqueFolio,
   generateVoucherCode,
+  prepareUsuarioSave,
   roundMoney,
+  type AccionPermiso,
   type CanalVenta,
   type Categoria,
   type Cliente,
   type ClienteInput,
   type CrearPedidoInput,
   type CrearVentaInput,
+  type DeleteUsuarioResult,
   type DevolucionVale,
   type EstadoEnvioPedido,
   type LoteProductosInput,
   type MetodoPago,
   type PedidoTiktok,
+  type PermisosPersonalizados,
   type Producto,
   type ProductoInput,
   type RegistrarDevolucionInput,
   type ResumenReportes,
-  type RolUsuario,
+  type SaveUsuarioInput,
   type TiendaConfig,
   type TurnoCaja,
   type Usuario,
@@ -39,6 +45,7 @@ export interface SyncQueueRecord {
   op_type:
     | 'UPSERT_CONFIG'
     | 'UPSERT_USUARIO'
+    | 'DELETE_USUARIO'
     | 'UPSERT_CATEGORIA'
     | 'UPSERT_PRODUCTO'
     | 'UPSERT_PRODUCTOS_LOTE'
@@ -67,6 +74,7 @@ export class SqlitePosStore {
     this.db = new DatabaseSync(dbPath);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
     this.initSchema();
+    this.migrateSchema();
     this.seedDefaults();
   }
 
@@ -100,6 +108,11 @@ export class SqlitePosStore {
         pin_caja TEXT NOT NULL,
         rol TEXT NOT NULL,
         activo INTEGER NOT NULL DEFAULT 1,
+        telefono TEXT NOT NULL DEFAULT '',
+        notas TEXT NOT NULL DEFAULT '',
+        permisos_json TEXT,
+        es_protegido INTEGER NOT NULL DEFAULT 0,
+        ultimo_acceso TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -276,6 +289,31 @@ export class SqlitePosStore {
     `);
   }
 
+  private migrateSchema(): void {
+    const cols = this.db.prepare(`PRAGMA table_info(usuarios)`).all() as Array<{ name: string }>;
+    const existingCols = new Set(cols.map((c) => c.name));
+    if (!existingCols.has('telefono')) {
+      this.db.exec(`ALTER TABLE usuarios ADD COLUMN telefono TEXT NOT NULL DEFAULT '';`);
+    }
+    if (!existingCols.has('notas')) {
+      this.db.exec(`ALTER TABLE usuarios ADD COLUMN notas TEXT NOT NULL DEFAULT '';`);
+    }
+    if (!existingCols.has('permisos_json')) {
+      this.db.exec(`ALTER TABLE usuarios ADD COLUMN permisos_json TEXT;`);
+    }
+    if (!existingCols.has('es_protegido')) {
+      this.db.exec(`ALTER TABLE usuarios ADD COLUMN es_protegido INTEGER NOT NULL DEFAULT 0;`);
+    }
+    if (!existingCols.has('ultimo_acceso')) {
+      this.db.exec(`ALTER TABLE usuarios ADD COLUMN ultimo_acceso TEXT;`);
+    }
+    this.db
+      .prepare(
+        `UPDATE usuarios SET es_protegido = 1 WHERE id = '11111111-1111-1111-1111-111111111111'`
+      )
+      .run();
+  }
+
   private seedDefaults(): void {
     const now = new Date().toISOString();
     const cfgRow = this.db.prepare(`SELECT id FROM tienda_config WHERE id = 'default'`).get();
@@ -315,13 +353,29 @@ export class SqlitePosStore {
     const userCount = this.db.prepare(`SELECT COUNT(*) AS c FROM usuarios`).get() as { c: number };
     if (userCount.c === 0) {
       const insertUser = this.db.prepare(
-        `INSERT INTO usuarios (id, nombre, username, pin_caja, rol, activo, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 1, ?, ?)`
+        `INSERT INTO usuarios (id, nombre, username, pin_caja, rol, activo, telefono, notas, permisos_json, es_protegido, ultimo_acceso, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 1, '', '', NULL, ?, NULL, ?, ?)`
       );
-      insertUser.run('11111111-1111-1111-1111-111111111111', 'Dueña (Admin)', 'duena', '1234', 'ADMIN', now, now);
-      insertUser.run('22222222-2222-2222-2222-222222222222', 'Socio (Admin)', 'socio', '1234', 'ADMIN', now, now);
-      insertUser.run('33333333-3333-3333-3333-333333333333', 'Asistente 1 (Caja)', 'caja1', '0001', 'CAJERA', now, now);
-      insertUser.run('44444444-4444-4444-4444-444444444444', 'Asistente 2 (TikTok)', 'tiktok1', '0002', 'TIKTOK', now, now);
+      insertUser.run(
+        '11111111-1111-1111-1111-111111111111',
+        'Administradora',
+        'duena',
+        '1234',
+        'ADMIN',
+        1,
+        now,
+        now
+      );
+      insertUser.run(
+        '33333333-3333-3333-3333-333333333333',
+        'Cajero',
+        'caja1',
+        '0001',
+        'CAJERA',
+        0,
+        now,
+        now
+      );
     }
 
     const catCount = this.db.prepare(`SELECT COUNT(*) AS c FROM categorias`).get() as { c: number };
@@ -369,9 +423,22 @@ export class SqlitePosStore {
   }
 
   private mapUsuario(row: Record<string, unknown>): Usuario {
+    let permisos: PermisosPersonalizados | null = null;
+    if (typeof row.permisos_json === 'string' && row.permisos_json.trim()) {
+      try {
+        permisos = JSON.parse(row.permisos_json) as PermisosPersonalizados;
+      } catch {
+        permisos = null;
+      }
+    }
     return {
       ...(row as unknown as Usuario),
       activo: Boolean(row.activo),
+      telefono: String(row.telefono ?? ''),
+      notas: String(row.notas ?? ''),
+      permisos,
+      es_protegido: Boolean(row.es_protegido),
+      ultimo_acceso: (row.ultimo_acceso as string | null) ?? null,
     };
   }
 
@@ -380,47 +447,148 @@ export class SqlitePosStore {
       .prepare(`SELECT * FROM usuarios WHERE username = ? AND pin_caja = ? AND activo = 1`)
       .get(username.trim().toLowerCase(), pin.trim()) as Record<string, unknown> | undefined;
     if (!row) throw new Error('Usuario o PIN incorrecto.');
-    return this.mapUsuario(row);
+    const now = new Date().toISOString();
+    this.db.prepare(`UPDATE usuarios SET ultimo_acceso = ? WHERE id = ?`).run(now, row.id as string);
+    return this.mapUsuario({ ...row, ultimo_acceso: now });
   }
 
   listUsuarios(): Usuario[] {
-    const rows = this.db.prepare(`SELECT * FROM usuarios ORDER BY nombre`).all() as Record<string, unknown>[];
+    const rows = this.db
+      .prepare(`SELECT * FROM usuarios ORDER BY es_protegido DESC, activo DESC, nombre ASC`)
+      .all() as Record<string, unknown>[];
     return rows.map((r) => this.mapUsuario(r));
   }
 
-  saveUsuario(input: Partial<Usuario> & { nombre: string; username: string; rol: RolUsuario }): Usuario {
+  saveUsuario(input: SaveUsuarioInput): Usuario {
+    const allUsers = this.listUsuarios();
     const now = new Date().toISOString();
-    const id = input.id ?? randomUUID();
-    const username = input.username.trim().toLowerCase();
-    const pin = input.pin_caja ?? '1234';
-    const activo = input.activo ?? true;
+    const prepared = prepareUsuarioSave(input, allUsers, now, () => randomUUID());
+    const permisosJson = prepared.permisos ? JSON.stringify(prepared.permisos) : null;
 
     this.db
       .prepare(
-        `INSERT INTO usuarios (id, nombre, username, pin_caja, rol, activo, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO usuarios (
+           id, nombre, username, pin_caja, rol, activo, telefono, notas,
+           permisos_json, es_protegido, ultimo_acceso, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            nombre = excluded.nombre,
            username = excluded.username,
            pin_caja = excluded.pin_caja,
            rol = excluded.rol,
            activo = excluded.activo,
+           telefono = excluded.telefono,
+           notas = excluded.notas,
+           permisos_json = excluded.permisos_json,
+           es_protegido = excluded.es_protegido,
            updated_at = excluded.updated_at`
       )
-      .run(id, input.nombre.trim(), username, pin, input.rol, activo ? 1 : 0, now, now);
+      .run(
+        prepared.id,
+        prepared.nombre,
+        prepared.username,
+        prepared.pin_caja,
+        prepared.rol,
+        prepared.activo ? 1 : 0,
+        prepared.telefono,
+        prepared.notas,
+        permisosJson,
+        prepared.es_protegido ? 1 : 0,
+        prepared.ultimo_acceso,
+        prepared.created_at,
+        prepared.updated_at
+      );
 
     const saved = this.mapUsuario(
-      this.db.prepare(`SELECT * FROM usuarios WHERE id = ?`).get(id) as Record<string, unknown>
+      this.db.prepare(`SELECT * FROM usuarios WHERE id = ?`).get(prepared.id) as Record<
+        string,
+        unknown
+      >
     );
-    this.enqueueSync('UPSERT_USUARIO', id, saved);
+    this.enqueueSync('UPSERT_USUARIO', prepared.id, saved);
     return saved;
   }
 
-  verifyAdminPin(pin: string): Usuario | null {
-    const row = this.db
-      .prepare(`SELECT * FROM usuarios WHERE rol = 'ADMIN' AND pin_caja = ? AND activo = 1 LIMIT 1`)
-      .get(pin.trim()) as Record<string, unknown> | undefined;
-    return row ? this.mapUsuario(row) : null;
+  hasUsuarioHistory(usuarioId: string): boolean {
+    const vCount = (
+      this.db.prepare(`SELECT COUNT(*) AS c FROM ventas WHERE usuario_id = ?`).get(usuarioId) as {
+        c: number;
+      }
+    ).c;
+    const tCount = (
+      this.db
+        .prepare(`SELECT COUNT(*) AS c FROM turnos_caja WHERE usuario_id = ?`)
+        .get(usuarioId) as { c: number }
+    ).c;
+    const pCount = (
+      this.db
+        .prepare(`SELECT COUNT(*) AS c FROM pedidos_tiktok WHERE creado_por = ?`)
+        .get(usuarioId) as { c: number }
+    ).c;
+    const dCount = (
+      this.db
+        .prepare(`SELECT COUNT(*) AS c FROM devoluciones_vales WHERE autorizado_por_admin_id = ?`)
+        .get(usuarioId) as { c: number }
+    ).c;
+    return vCount + tCount + pCount + dCount > 0;
+  }
+
+  deleteUsuario(usuarioId: string, actorId: string): DeleteUsuarioResult {
+    const allUsers = this.listUsuarios();
+    const target = assertCanDeleteUsuario(
+      allUsers.find((u) => u.id === usuarioId),
+      actorId,
+      allUsers
+    );
+    const now = new Date().toISOString();
+
+    if (this.hasUsuarioHistory(target.id)) {
+      this.db
+        .prepare(`UPDATE usuarios SET activo = 0, updated_at = ? WHERE id = ?`)
+        .run(now, target.id);
+      const updated = this.mapUsuario(
+        this.db.prepare(`SELECT * FROM usuarios WHERE id = ?`).get(target.id) as Record<
+          string,
+          unknown
+        >
+      );
+      this.enqueueSync('UPSERT_USUARIO', target.id, updated);
+      return {
+        mode: 'DEACTIVATED',
+        message: `${target.nombre} tiene ventas, turnos o pedidos en el historial; se suspendió para proteger los recibos y ya no aparece en el login.`,
+      };
+    }
+
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db
+        .prepare(`UPDATE movimientos_inventario SET usuario_id = NULL WHERE usuario_id = ?`)
+        .run(target.id);
+      this.db.prepare(`DELETE FROM usuarios WHERE id = ?`).run(target.id);
+      this.enqueueSync('DELETE_USUARIO', target.id, { id: target.id });
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+
+    return {
+      mode: 'DELETED',
+      message: `${target.nombre} fue eliminado permanentemente.`,
+    };
+  }
+
+  verifyAdminPin(pin: string, accionRequerida?: AccionPermiso): Usuario | null {
+    const rows = this.db
+      .prepare(`SELECT * FROM usuarios WHERE pin_caja = ? AND activo = 1`)
+      .all(pin.trim()) as Record<string, unknown>[];
+    const candidates = rows.map((r) => this.mapUsuario(r));
+    const required = accionRequerida ?? 'VER_REPORTES_FINANCIEROS';
+    return (
+      candidates.find((u) =>
+        accionRequerida ? canPerformAction(u, required) : u.rol === 'ADMIN'
+      ) ?? null
+    );
   }
 
   getConfig(): TiendaConfig {

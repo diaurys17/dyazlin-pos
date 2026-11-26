@@ -7,7 +7,8 @@ contextBridge.exposeInMainWorld('electronPos', {
   loginWithPin: (username: string, pin: string) => invoke('pos:loginWithPin', username, pin),
   listUsuarios: () => invoke('pos:listUsuarios'),
   saveUsuario: (u: unknown) => invoke('pos:saveUsuario', u),
-  verifyAdminPin: (pin: string) => invoke('pos:verifyAdminPin', pin),
+  deleteUsuario: (id: string, actorId: string) => invoke('pos:deleteUsuario', id, actorId),
+  verifyAdminPin: (pin: string, accion?: unknown) => invoke('pos:verifyAdminPin', pin, accion),
 
   getConfig: () => invoke('pos:getConfig'),
   updateConfig: (patch: unknown) => invoke('pos:updateConfig', patch),

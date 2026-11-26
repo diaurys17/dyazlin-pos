@@ -1,20 +1,25 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  assertCanDeleteUsuario,
   calculateCartTotals,
   calculateCashChange,
   calculateCuadreVariance,
+  canPerformAction,
   generateCompactBarcode,
   generateUniqueFolio,
   generateVoucherCode,
+  prepareUsuarioSave,
   roundMoney,
 } from './logic';
 import type {
+  AccionPermiso,
   CanalVenta,
   Categoria,
   Cliente,
   ClienteInput,
   CrearPedidoInput,
   CrearVentaInput,
+  DeleteUsuarioResult,
   DevolucionVale,
   EstadoEnvioPedido,
   EtiquetaPrintItem,
@@ -27,7 +32,7 @@ import type {
   ProductoInput,
   RegistrarDevolucionInput,
   ResumenReportes,
-  RolUsuario,
+  SaveUsuarioInput,
   SyncStatus,
   TiendaConfig,
   TurnoCaja,
@@ -51,6 +56,18 @@ export class SupabasePosRepository implements PosRepository {
     private readonly hardware: WebHardwareCallbacks = {}
   ) {}
 
+  private mapUsuario(row: Record<string, unknown>): Usuario {
+    return {
+      ...(row as unknown as Usuario),
+      activo: Boolean(row.activo),
+      telefono: String(row.telefono ?? ''),
+      notas: String(row.notas ?? ''),
+      permisos: (row.permisos as Usuario['permisos']) ?? null,
+      es_protegido: Boolean(row.es_protegido),
+      ultimo_acceso: (row.ultimo_acceso as string | null) ?? null,
+    };
+  }
+
   async loginWithPin(username: string, pin: string): Promise<Usuario> {
     const cleanUser = username.trim().toLowerCase();
     const { data, error } = await this.client
@@ -64,43 +81,86 @@ export class SupabasePosRepository implements PosRepository {
     if (error || !data) {
       throw new Error('Usuario o PIN incorrecto.');
     }
-    return data as Usuario;
+    const now = new Date().toISOString();
+    await this.client.from('usuarios').update({ ultimo_acceso: now }).eq('id', data.id);
+    return this.mapUsuario({ ...(data as Record<string, unknown>), ultimo_acceso: now });
   }
 
   async listUsuarios(): Promise<Usuario[]> {
-    const { data, error } = await this.client.from('usuarios').select('*').order('nombre');
+    const { data, error } = await this.client
+      .from('usuarios')
+      .select('*')
+      .order('es_protegido', { ascending: false })
+      .order('activo', { ascending: false })
+      .order('nombre');
     if (error) throw new Error(error.message);
-    return (data ?? []) as Usuario[];
+    return ((data ?? []) as Record<string, unknown>[]).map((r) => this.mapUsuario(r));
   }
 
-  async saveUsuario(
-    usuario: Partial<Usuario> & { nombre: string; username: string; rol: RolUsuario }
-  ): Promise<Usuario> {
-    const id = usuario.id ?? crypto.randomUUID();
-    const payload = {
-      id,
-      nombre: usuario.nombre.trim(),
-      username: usuario.username.trim().toLowerCase(),
-      pin_caja: usuario.pin_caja ?? '1234',
-      rol: usuario.rol,
-      activo: usuario.activo ?? true,
-      updated_at: new Date().toISOString(),
+  async saveUsuario(usuario: SaveUsuarioInput): Promise<Usuario> {
+    const allUsers = await this.listUsuarios();
+    const prepared = prepareUsuarioSave(usuario, allUsers, new Date().toISOString(), () =>
+      crypto.randomUUID()
+    );
+    const { data, error } = await this.client.from('usuarios').upsert(prepared).select().single();
+    if (error) throw new Error(error.message);
+    return this.mapUsuario(data as Record<string, unknown>);
+  }
+
+  async deleteUsuario(usuarioId: string, actorId: string): Promise<DeleteUsuarioResult> {
+    const allUsers = await this.listUsuarios();
+    const target = assertCanDeleteUsuario(
+      allUsers.find((u) => u.id === usuarioId),
+      actorId,
+      allUsers
+    );
+
+    const [ventasRef, turnosRef, pedidosRef, devRef] = await Promise.all([
+      this.client.from('ventas').select('id', { count: 'exact', head: true }).eq('usuario_id', target.id),
+      this.client.from('turnos_caja').select('id', { count: 'exact', head: true }).eq('usuario_id', target.id),
+      this.client.from('pedidos_tiktok').select('id', { count: 'exact', head: true }).eq('creado_por', target.id),
+      this.client.from('devoluciones_vales').select('id', { count: 'exact', head: true }).eq('autorizado_por_admin_id', target.id),
+    ]);
+
+    const hasHistory =
+      (ventasRef.count ?? 0) > 0 ||
+      (turnosRef.count ?? 0) > 0 ||
+      (pedidosRef.count ?? 0) > 0 ||
+      (devRef.count ?? 0) > 0;
+
+    if (hasHistory) {
+      const { error } = await this.client
+        .from('usuarios')
+        .update({ activo: false, updated_at: new Date().toISOString() })
+        .eq('id', target.id);
+      if (error) throw new Error(error.message);
+      return {
+        mode: 'DEACTIVATED',
+        message: `${target.nombre} tiene ventas, turnos o pedidos en el historial; se suspendió para proteger los recibos y ya no aparece en el login.`,
+      };
+    }
+
+    const { error } = await this.client.from('usuarios').delete().eq('id', target.id);
+    if (error) throw new Error(error.message);
+    return {
+      mode: 'DELETED',
+      message: `${target.nombre} fue eliminado permanentemente.`,
     };
-    const { data, error } = await this.client.from('usuarios').upsert(payload).select().single();
-    if (error) throw new Error(error.message);
-    return data as Usuario;
   }
 
-  async verifyAdminPin(pin: string): Promise<Usuario | null> {
+  async verifyAdminPin(pin: string, accionRequerida?: AccionPermiso): Promise<Usuario | null> {
     const { data } = await this.client
       .from('usuarios')
       .select('*')
-      .eq('rol', 'ADMIN')
       .eq('pin_caja', pin.trim())
-      .eq('activo', true)
-      .limit(1)
-      .maybeSingle();
-    return (data as Usuario) ?? null;
+      .eq('activo', true);
+
+    const candidates = ((data ?? []) as Record<string, unknown>[]).map((r) => this.mapUsuario(r));
+    const required = accionRequerida ?? 'VER_REPORTES_FINANCIEROS';
+    const match = candidates.find((u) =>
+      accionRequerida ? canPerformAction(u, required) : u.rol === 'ADMIN'
+    );
+    return match ?? null;
   }
 
   async getConfig(): Promise<TiendaConfig> {

@@ -20,9 +20,15 @@ export class SyncEngine {
       this.syncNow().catch(() => {});
     }, 15_000);
 
-    // Escuchar pedidos TikTok, productos, ventas, clientas y vales en vivo
+    // Escuchar usuarios, configuración, pedidos TikTok, productos, ventas, clientas y vales en vivo
     this.supabase
       .channel('pos-realtime-sync')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'usuarios' }, () => {
+        if (this.store.getPendingSyncCount() === 0) this.pullConfigAndUsers().catch(() => {});
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tienda_config' }, () => {
+        if (this.store.getPendingSyncCount() === 0) this.pullConfigAndUsers().catch(() => {});
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'productos' }, () => {
         if (this.store.getPendingSyncCount() === 0) this.pullProductos().catch(() => {});
       })
@@ -114,8 +120,34 @@ export class SyncEngine {
         return;
       }
       case 'UPSERT_USUARIO': {
-        const { error } = await this.supabase.from('usuarios').upsert(payload);
+        const { permisos_json: rawPermisosJson, ...rest } = payload as Record<string, unknown>;
+        let permisos = rest.permisos ?? null;
+        if (!permisos && typeof rawPermisosJson === 'string' && rawPermisosJson.trim()) {
+          try {
+            permisos = JSON.parse(rawPermisosJson);
+          } catch {
+            permisos = null;
+          }
+        }
+        const clean = { ...rest, permisos };
+        const { error } = await this.supabase.from('usuarios').upsert(clean);
         if (error) throw new Error(error.message);
+        return;
+      }
+      case 'DELETE_USUARIO': {
+        const targetId = String((payload as { id?: string }).id ?? item.record_id);
+        const { error } = await this.supabase.from('usuarios').delete().eq('id', targetId);
+        if (error) {
+          if (error.code === '23503' || /foreign key/i.test(error.message)) {
+            const { error: errSoft } = await this.supabase
+              .from('usuarios')
+              .update({ activo: false, updated_at: new Date().toISOString() })
+              .eq('id', targetId);
+            if (errSoft) throw new Error(errSoft.message);
+            return;
+          }
+          throw new Error(error.message);
+        }
         return;
       }
       case 'UPSERT_CATEGORIA': {
@@ -241,14 +273,63 @@ export class SyncEngine {
 
     if (users && users.length > 0) {
       const stmt = this.store.db.prepare(
-        `INSERT INTO usuarios (id, nombre, username, pin_caja, rol, activo, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO usuarios (
+           id, nombre, username, pin_caja, rol, activo, telefono, notas,
+           permisos_json, es_protegido, ultimo_acceso, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
-           nombre = excluded.nombre, pin_caja = excluded.pin_caja,
-           rol = excluded.rol, activo = excluded.activo, updated_at = excluded.updated_at`
+           nombre = excluded.nombre,
+           username = excluded.username,
+           pin_caja = excluded.pin_caja,
+           rol = excluded.rol,
+           activo = excluded.activo,
+           telefono = excluded.telefono,
+           notas = excluded.notas,
+           permisos_json = excluded.permisos_json,
+           es_protegido = excluded.es_protegido,
+           ultimo_acceso = COALESCE(excluded.ultimo_acceso, usuarios.ultimo_acceso),
+           updated_at = excluded.updated_at`
       );
-      for (const u of users) {
-        stmt.run(u.id, u.nombre, u.username, u.pin_caja, u.rol, u.activo ? 1 : 0, u.created_at, u.updated_at);
+      this.store.db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const u of users) {
+          const permisosJson = u.permisos ? JSON.stringify(u.permisos) : null;
+          stmt.run(
+            u.id,
+            u.nombre,
+            u.username,
+            u.pin_caja,
+            u.rol,
+            u.activo ? 1 : 0,
+            u.telefono ?? '',
+            u.notas ?? '',
+            permisosJson,
+            u.es_protegido ? 1 : 0,
+            u.ultimo_acceso ?? null,
+            u.created_at,
+            u.updated_at
+          );
+        }
+
+        // Reconciliar eliminaciones remotas cuando no hay cambios locales pendientes
+        const remoteIds = new Set(users.map((u) => String(u.id)));
+        const localUsers = this.store.listUsuarios();
+        for (const local of localUsers) {
+          if (remoteIds.has(local.id) || local.es_protegido) continue;
+          if (!this.store.hasUsuarioHistory(local.id)) {
+            this.store.db
+              .prepare(`UPDATE movimientos_inventario SET usuario_id = NULL WHERE usuario_id = ?`)
+              .run(local.id);
+            this.store.db.prepare(`DELETE FROM usuarios WHERE id = ?`).run(local.id);
+          } else if (local.activo) {
+            this.store.db
+              .prepare(`UPDATE usuarios SET activo = 0 WHERE id = ?`)
+              .run(local.id);
+          }
+        }
+        this.store.db.exec('COMMIT');
+      } catch {
+        this.store.db.exec('ROLLBACK');
       }
     }
   }

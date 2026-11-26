@@ -71,7 +71,7 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
   const handleStartReturn = (e: FormEvent) => {
     e.preventDefault();
     if (!venta || !selectedProdId) return;
-    if (canPerformAction(user.rol, 'AUTORIZAR_DEVOLUCION')) {
+    if (canPerformAction(user, 'AUTORIZAR_DEVOLUCION')) {
       executeReturn(user.id);
     } else {
       setAdminModalOpen(true);
@@ -204,7 +204,8 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
       <AdminPinModal
         open={adminModalOpen}
         title="Autorización de Cambio / Devolución"
-        description="Se requiere el PIN de la Dueña o Socio para devolver prendas y generar vales."
+        description="Se requiere el PIN de un Administrador o Supervisor autorizado para devolver prendas."
+        requiredAction="AUTORIZAR_DEVOLUCION"
         repo={repo}
         onClose={() => setAdminModalOpen(false)}
         onSuccess={(admin) => {

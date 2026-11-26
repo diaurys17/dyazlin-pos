@@ -29,7 +29,8 @@ export function CashRegisterScreen({
   turnoActivo,
   onTurnoChanged,
 }: CashRegisterScreenProps) {
-  const isAdmin = canPerformAction(user.rol, 'VER_REPORTES_FINANCIEROS');
+  const isAdmin = canPerformAction(user, 'VER_REPORTES_FINANCIEROS');
+  const canVoidSale = canPerformAction(user, 'ANULAR_VENTA');
   const [ventas, setVentas] = useState<Venta[]>([]);
   const [fondoInicial, setFondoInicial] = useState('2000');
 
@@ -316,7 +317,22 @@ export function CashRegisterScreen({
                   {v.estado !== 'ANULADA' && (
                     <button
                       type="button"
-                      onClick={() => setVentaParaAnular(v)}
+                      onClick={async () => {
+                        if (canVoidSale) {
+                          if (!window.confirm(`¿Confirmas anular el ticket ${v.numero_ticket}? Las prendas regresarán al inventario.`)) {
+                            return;
+                          }
+                          try {
+                            await repo.anularVenta(v.id, user.id, `Anulada por ${user.nombre}`);
+                            await loadVentas();
+                            showToast('ok', `Ticket ${v.numero_ticket} anulado y stock restaurado.`);
+                          } catch (err) {
+                            showToast('err', err instanceof Error ? err.message : 'Error al anular');
+                          }
+                          return;
+                        }
+                        setVentaParaAnular(v);
+                      }}
                       className="rounded-lg bg-rose-500/15 p-1.5 text-rose-700"
                       title="Anular venta"
                     >
@@ -341,7 +357,8 @@ export function CashRegisterScreen({
       <AdminPinModal
         open={Boolean(ventaParaAnular)}
         title={`Anular Venta ${ventaParaAnular?.numero_ticket ?? ''}`}
-        description="Las prendas volverán automáticamente al inventario. Requiere PIN de Dueña/Admin."
+        description="Las prendas volverán automáticamente al inventario. Requiere PIN autorizado."
+        requiredAction="ANULAR_VENTA"
         repo={repo}
         onClose={() => setVentaParaAnular(null)}
         onSuccess={async (admin) => {

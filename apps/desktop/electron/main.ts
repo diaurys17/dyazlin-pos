@@ -65,7 +65,8 @@ function registerIpcHandlers(): void {
   ipcMain.handle('pos:loginWithPin', (_e, u, p) => store.loginWithPin(u, p));
   ipcMain.handle('pos:listUsuarios', () => store.listUsuarios());
   ipcMain.handle('pos:saveUsuario', (_e, u) => store.saveUsuario(u));
-  ipcMain.handle('pos:verifyAdminPin', (_e, p) => store.verifyAdminPin(p));
+  ipcMain.handle('pos:deleteUsuario', (_e, id, actorId) => store.deleteUsuario(id, actorId));
+  ipcMain.handle('pos:verifyAdminPin', (_e, p, accion) => store.verifyAdminPin(p, accion));
 
   ipcMain.handle('pos:getConfig', () => store.getConfig());
   ipcMain.handle('pos:updateConfig', (_e, patch) => store.updateConfig(patch));

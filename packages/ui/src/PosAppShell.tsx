@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   canPerformAction,
+  ROLE_LABELS,
   type PosRepository,
   type SyncStatus,
   type TiendaConfig,
@@ -88,12 +89,12 @@ export function PosAppShell({ repo, defaultTab }: PosAppShellProps) {
   }, [repo]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user?.id) return;
     repo.getTurnoActivo(user.id).then(setTurnoActivo).catch(() => {});
     if (!defaultTab) {
       setActiveTab(user.rol === 'TIKTOK' ? 'TIKTOK' : 'POS');
     }
-  }, [user, repo, defaultTab]);
+  }, [user?.id, repo, defaultTab]);
 
   if (!user || !config) {
     return (
@@ -105,7 +106,10 @@ export function PosAppShell({ repo, defaultTab }: PosAppShellProps) {
     );
   }
 
-  const isAdmin = canPerformAction(user.rol, 'VER_REPORTES_FINANCIEROS');
+  const canOpenAdminArea =
+    canPerformAction(user, 'VER_REPORTES_FINANCIEROS') ||
+    canPerformAction(user, 'GESTIONAR_USUARIOS') ||
+    canPerformAction(user, 'CONFIGURAR_SISTEMA');
 
   const navItems: Array<{ id: TabId; label: string; icon: typeof ShoppingCart; show: boolean }> = [
     { id: 'POS', label: 'Caja', icon: ShoppingCart, show: true },
@@ -114,7 +118,12 @@ export function PosAppShell({ repo, defaultTab }: PosAppShellProps) {
     { id: 'CLIENTAS', label: 'Clientas VIP', icon: Users, show: true },
     { id: 'DEVOLUCIONES', label: 'Cambios / Vales', icon: RefreshCcw, show: true },
     { id: 'CAJA', label: 'Cuadre', icon: Calculator, show: true },
-    { id: 'REPORTES', label: 'Dueña / Ajustes', icon: BarChart3, show: isAdmin },
+    {
+      id: 'REPORTES',
+      label: canPerformAction(user, 'VER_REPORTES_FINANCIEROS') ? 'Admin / Ajustes' : 'Usuarios / Ajustes',
+      icon: BarChart3,
+      show: canOpenAdminArea,
+    },
   ];
 
   return (
@@ -129,7 +138,7 @@ export function PosAppShell({ repo, defaultTab }: PosAppShellProps) {
             </div>
             <div className="text-boutique-secondary mt-0.5 flex items-center gap-2 text-[11px] font-semibold">
               <span>
-                {user.nombre} • <b className="text-gold">{user.rol}</b>
+                {user.nombre} • <b className="text-gold">{ROLE_LABELS[user.rol]}</b>
               </span>
               <span
                 className={`hidden rounded-full px-2 py-0.5 text-[10px] font-bold sm:inline-block ${
@@ -256,6 +265,7 @@ export function PosAppShell({ repo, defaultTab }: PosAppShellProps) {
             user={user}
             config={config}
             onConfigUpdated={setConfig}
+            onUserUpdated={setUser}
           />
         )}
       </main>
