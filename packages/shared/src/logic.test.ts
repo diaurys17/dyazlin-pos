@@ -7,9 +7,15 @@ import {
   canPerformAction,
   compactCustomPermissions,
   generateCompactBarcode,
+  normalizeMultilineText,
   prepareUsuarioSave,
 } from './logic';
-import { buildDigitalBoutiqueInvoiceHtml, buildEscPosReceipt, buildTsplLabels } from './templates';
+import {
+  buildDigitalBoutiqueInvoiceHtml,
+  buildEscPosReceipt,
+  buildReceiptHtml,
+  buildTsplLabels,
+} from './templates';
 import type { Producto, Usuario, Venta } from './types';
 
 const sampleProduct: Producto = {
@@ -262,5 +268,17 @@ describe('Lógica de negocio D\'Yazlin POS', () => {
     expect(html).toContain('#C5A059');
     expect(html).toContain('#FAF8F5');
     expect(html).toContain('Laura Méndez');
+
+    expect(normalizeMultilineText('Hola\\nAdios')).toBe('Hola\nAdios');
+    const htmlConSalto = buildReceiptHtml(venta, {
+      nombre_tienda: "D'YAZLIN",
+      eslogan: '',
+      telefono: '',
+      direccion: '',
+      rnc: null,
+      pie_ticket: 'Gracias!\\nVuelva pronto',
+    });
+    expect(htmlConSalto).not.toContain('\\n');
+    expect(htmlConSalto).toContain('Gracias!<br/>Vuelva pronto');
   });
 });

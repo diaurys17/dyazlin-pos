@@ -13,6 +13,7 @@ import {
   generateCompactBarcode,
   generateUniqueFolio,
   generateVoucherCode,
+  normalizeMultilineText,
   prepareUsuarioSave,
   roundMoney,
   type AccionPermiso,
@@ -312,6 +313,11 @@ export class SqlitePosStore {
         `UPDATE usuarios SET es_protegido = 1 WHERE id = '11111111-1111-1111-1111-111111111111'`
       )
       .run();
+    this.db
+      .prepare(
+        `UPDATE tienda_config SET pie_ticket = replace(pie_ticket, '\\n', char(10)) WHERE instr(pie_ticket, '\\n') > 0`
+      )
+      .run();
   }
 
   private seedDefaults(): void {
@@ -404,6 +410,7 @@ export class SqlitePosStore {
   private mapConfig(row: Record<string, unknown>): TiendaConfig {
     return {
       ...(row as unknown as TiendaConfig),
+      pie_ticket: normalizeMultilineText(String(row.pie_ticket ?? '')),
       cuadre_caja_obligatorio: Boolean(row.cuadre_caja_obligatorio),
       abrir_gaveta_automatico: Boolean(row.abrir_gaveta_automatico),
     };
@@ -601,6 +608,7 @@ export class SqlitePosStore {
     const merged: TiendaConfig = {
       ...curr,
       ...patch,
+      pie_ticket: normalizeMultilineText(patch.pie_ticket ?? curr.pie_ticket),
       updated_at: new Date().toISOString(),
     };
     this.db

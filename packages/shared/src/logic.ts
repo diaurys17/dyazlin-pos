@@ -298,6 +298,13 @@ export function assertCanDeleteUsuario(
   return target;
 }
 
+export function normalizeMultilineText(raw: string | null | undefined): string {
+  return String(raw ?? '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\n/g, '\n');
+}
+
 export function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }

@@ -8,6 +8,7 @@ import {
   generateCompactBarcode,
   generateUniqueFolio,
   generateVoucherCode,
+  normalizeMultilineText,
   prepareUsuarioSave,
   roundMoney,
 } from './logic';
@@ -172,18 +173,30 @@ export class SupabasePosRepository implements PosRepository {
     if (error || !data) {
       throw new Error(error?.message ?? 'No se pudo cargar la configuración de la tienda.');
     }
-    return data as TiendaConfig;
+    const cfg = data as TiendaConfig;
+    return {
+      ...cfg,
+      pie_ticket: normalizeMultilineText(cfg.pie_ticket),
+    };
   }
 
   async updateConfig(patch: Partial<TiendaConfig>): Promise<TiendaConfig> {
+    const cleanPatch =
+      typeof patch.pie_ticket === 'string'
+        ? { ...patch, pie_ticket: normalizeMultilineText(patch.pie_ticket) }
+        : patch;
     const { data, error } = await this.client
       .from('tienda_config')
-      .update({ ...patch, updated_at: new Date().toISOString() })
+      .update({ ...cleanPatch, updated_at: new Date().toISOString() })
       .eq('id', 'default')
       .select()
       .single();
     if (error) throw new Error(error.message);
-    return data as TiendaConfig;
+    const cfg = data as TiendaConfig;
+    return {
+      ...cfg,
+      pie_ticket: normalizeMultilineText(cfg.pie_ticket),
+    };
   }
 
   async listCategorias(): Promise<Categoria[]> {

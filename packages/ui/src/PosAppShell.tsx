@@ -178,22 +178,22 @@ export function PosAppShell({ repo, defaultTab }: PosAppShellProps) {
         </nav>
 
         <div className="flex items-center gap-2">
-          {/* Toggle Modo Boutique (Claro) / Modo Gala (Oscuro) */}
+          {/* Toggle Modo Claro / Modo Oscuro */}
           <button
             type="button"
             onClick={() => setTheme((prev) => (prev === 'boutique' ? 'gala' : 'boutique'))}
-            title={theme === 'boutique' ? 'Cambiar a Modo Gala (Oscuro)' : 'Cambiar a Modo Boutique (Claro)'}
+            title={theme === 'boutique' ? 'Cambiar a tema oscuro' : 'Cambiar a tema claro'}
             className="boutique-muted flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition hover:border-[#C5A059]"
           >
             {theme === 'boutique' ? (
               <>
                 <Moon className="h-3.5 w-3.5 text-[#C5A059]" />
-                <span className="hidden xl:inline">Gala</span>
+                <span className="hidden xl:inline">Oscuro</span>
               </>
             ) : (
               <>
                 <Sun className="h-3.5 w-3.5 text-[#D4B16A]" />
-                <span className="hidden xl:inline">Boutique</span>
+                <span className="hidden xl:inline">Claro</span>
               </>
             )}
           </button>
@@ -203,8 +203,10 @@ export function PosAppShell({ repo, defaultTab }: PosAppShellProps) {
             onClick={() => repo.triggerSyncNow().then(setSyncStatus).catch(() => {})}
             title={
               syncStatus.online
-                ? `Nube conectada (${syncStatus.pendingCount} pendientes)`
-                : `Modo sin internet (${syncStatus.pendingCount} cambios locales)`
+                ? syncStatus.pendingCount > 0
+                  ? `Guardando ${syncStatus.pendingCount} cambios en la nube`
+                  : 'Todo guardado y conectado en la nube'
+                : `Trabajando sin internet (${syncStatus.pendingCount} cambios por subir al volver la señal)`
             }
             className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
               syncStatus.online
@@ -216,9 +218,9 @@ export function PosAppShell({ repo, defaultTab }: PosAppShellProps) {
             <span className="hidden sm:inline">
               {syncStatus.online
                 ? syncStatus.pendingCount > 0
-                  ? `Sync (${syncStatus.pendingCount})`
-                  : 'Nube OK'
-                : `Offline (${syncStatus.pendingCount})`}
+                  ? `Subiendo (${syncStatus.pendingCount})`
+                  : 'Nube al día'
+                : `Sin internet (${syncStatus.pendingCount})`}
             </span>
           </button>
 

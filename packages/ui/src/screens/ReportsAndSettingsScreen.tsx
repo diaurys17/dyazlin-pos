@@ -14,6 +14,7 @@ import {
   formatRD,
   getLocalDateInputValue,
   localDateRangeToUtcIso,
+  normalizeMultilineText,
   type PosRepository,
   type PrinterOption,
   type ResumenReportes,
@@ -56,7 +57,10 @@ export function ReportsAndSettingsScreen({
   const [fechaFin, setFechaFin] = useState(todayStr);
   const [resumen, setResumen] = useState<ResumenReportes | null>(null);
 
-  const [localCfg, setLocalCfg] = useState<TiendaConfig>(config);
+  const [localCfg, setLocalCfg] = useState<TiendaConfig>(() => ({
+    ...config,
+    pie_ticket: normalizeMultilineText(config.pie_ticket),
+  }));
   const [printers, setPrinters] = useState<PrinterOption[]>([]);
 
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
@@ -69,7 +73,10 @@ export function ReportsAndSettingsScreen({
   };
 
   useEffect(() => {
-    setLocalCfg(config);
+    setLocalCfg({
+      ...config,
+      pie_ticket: normalizeMultilineText(config.pie_ticket),
+    });
   }, [config]);
 
   useEffect(() => {
@@ -181,7 +188,7 @@ export function ReportsAndSettingsScreen({
                   : 'boutique-card text-boutique-secondary hover:border-[#C5A059]/50'
               }`}
             >
-              <Settings className="h-3.5 w-3.5" /> Tienda, Impresoras y DGII
+              <Settings className="h-3.5 w-3.5" /> Tienda, Recibos e Impresoras
             </button>
           )}
         </div>
@@ -344,8 +351,7 @@ export function ReportsAndSettingsScreen({
                 </h2>
               </div>
               <p className="text-boutique-secondary text-xs">
-                Cuando se agreguen nuevas funciones (subida rápida de fotos o facturación
-                electrónica DGII), presiona este botón para actualizar automáticamente.
+                Cuando se agreguen nuevas funciones, presiona este botón para actualizar automáticamente.
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <button
@@ -372,49 +378,67 @@ export function ReportsAndSettingsScreen({
               <div className="mb-2 flex items-center gap-2">
                 <Scale className="h-5 w-5 text-[#C5A059]" />
                 <h2 className="font-editorial text-lg font-bold">
-                  Módulo Legal / Facturación Electrónica (DGII RD)
+                  Tipo de Recibos y Facturación Fiscal (DGII)
                 </h2>
               </div>
               <p className="text-xs">
-                Estado actual: <b>Modo Interno ({localCfg.modo_fiscal})</b> — ITBIS en <b>0%</b>{' '}
-                para operación informal inicial.
+                Modo actual: <b>Recibo normal de tienda (sin impuestos / sin ITBIS)</b>.
               </p>
               <p className="text-boutique-secondary mt-2 text-[11px]">
-                Campos de RNC, NCF/e-CF (E31/E32/E34), ITBIS y código QR reservados en la base de
-                datos para activarse mediante actualización cuando formalicen ante la DGII.
+                Tu sistema está listo para vender todos los días sin complicaciones. Cuando decidan
+                emitir comprobantes fiscales o factura electrónica de la DGII, se podrá activar
+                mediante una actualización sin perder tu inventario ni tus ventas.
               </p>
             </div>
           </div>
 
           <form
             onSubmit={handleSaveConfig}
-            className="boutique-card space-y-4 rounded-2xl p-5 shadow-xs"
+            className="boutique-card space-y-5 rounded-2xl p-5 shadow-xs"
           >
-            <div className="flex items-center gap-2 border-b border-[#E7DFD0] pb-3">
-              <Settings className="h-4 w-4 text-[#C5A059]" />
-              <h2 className="font-editorial text-lg font-bold">
-                Configuración de Tienda, Caja e Impresoras
-              </h2>
+            <div className="border-b border-[#E7DFD0] pb-3">
+              <div className="flex items-center gap-2">
+                <Settings className="h-4 w-4 text-[#C5A059]" />
+                <h2 className="font-editorial text-lg font-bold">
+                  Datos de la Tienda, Recibos e Impresoras
+                </h2>
+              </div>
+              <p className="text-boutique-secondary mt-1 text-[11px]">
+                Lo que escribas aquí aparecerá automáticamente en los recibos impresos y facturas digitales.
+              </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label className="text-boutique-secondary mb-1 block text-[11px] font-bold">
-                  Nombre Tienda
+                  Nombre de la Tienda
                 </label>
                 <input
                   value={localCfg.nombre_tienda}
                   onChange={(e) => setLocalCfg({ ...localCfg, nombre_tienda: e.target.value })}
+                  placeholder="ej. D'YAZLIN VARIEDADES"
                   className="boutique-input w-full rounded-xl px-3 py-2 text-xs font-bold"
                 />
               </div>
               <div>
                 <label className="text-boutique-secondary mb-1 block text-[11px] font-bold">
-                  Teléfono
+                  Eslogan o frase corta
+                </label>
+                <input
+                  value={localCfg.eslogan}
+                  onChange={(e) => setLocalCfg({ ...localCfg, eslogan: e.target.value })}
+                  placeholder="ej. Moda, Estilo y Variedades"
+                  className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="text-boutique-secondary mb-1 block text-[11px] font-bold">
+                  Teléfono / WhatsApp
                 </label>
                 <input
                   value={localCfg.telefono}
                   onChange={(e) => setLocalCfg({ ...localCfg, telefono: e.target.value })}
+                  placeholder="ej. 809-555-1234"
                   className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
                 />
               </div>
@@ -425,29 +449,33 @@ export function ReportsAndSettingsScreen({
                 <input
                   value={localCfg.direccion}
                   onChange={(e) => setLocalCfg({ ...localCfg, direccion: e.target.value })}
+                  placeholder="ej. Santiago de los Caballeros, RD"
                   className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-2">
-                <label className="text-boutique-secondary mb-1 flex items-center gap-1 text-[11px] font-bold">
-                  <Printer className="h-3.5 w-3.5 text-[#C5A059]" /> Impresora de Recibos 80mm (Q-MAX)
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="boutique-muted space-y-2 rounded-2xl p-3.5">
+                <label className="flex items-center gap-1 text-xs font-bold">
+                  <Printer className="h-3.5 w-3.5 text-[#C5A059]" /> Impresora de Recibos (80mm)
                 </label>
+                <p className="text-boutique-secondary text-[11px]">
+                  Elige la impresora de caja (ej. Q-MAX) para imprimir tickets al cobrar.
+                </p>
                 <select
                   value={localCfg.impresora_recibos}
                   onChange={(e) => setLocalCfg({ ...localCfg, impresora_recibos: e.target.value })}
                   className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
                 >
-                  <option value="">Impresora predeterminada de Windows</option>
+                  <option value="">Usar impresora predeterminada de Windows</option>
                   {printers.map((p) => (
                     <option key={p.name} value={p.name}>
                       {p.displayName || p.name}
                     </option>
                   ))}
                 </select>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <select
                     value={localCfg.impresora_recibos_tipo}
                     onChange={(e) =>
@@ -459,9 +487,9 @@ export function ReportsAndSettingsScreen({
                     }
                     className="boutique-input rounded-xl px-2.5 py-2 text-xs"
                   >
-                    <option value="WINDOWS_RAW">USB / Windows RAW (ESC/POS)</option>
-                    <option value="NETWORK_IP">Red LAN IP (Puerto 9100)</option>
-                    <option value="BROWSER">Driver Windows / PDF</option>
+                    <option value="WINDOWS_RAW">Cable USB directo (Recomendado)</option>
+                    <option value="NETWORK_IP">Por red / Wi-Fi de la tienda</option>
+                    <option value="BROWSER">Impresora normal de Windows / PDF</option>
                   </select>
                   {localCfg.impresora_recibos_tipo === 'NETWORK_IP' && (
                     <input
@@ -469,18 +497,20 @@ export function ReportsAndSettingsScreen({
                       onChange={(e) =>
                         setLocalCfg({ ...localCfg, impresora_recibos_ip: e.target.value })
                       }
-                      placeholder="IP ej. 192.168.1.200"
+                      placeholder="Dirección IP (ej. 192.168.1.200)"
                       className="boutique-input rounded-xl px-2.5 py-2 text-xs"
                     />
                   )}
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="text-boutique-secondary mb-1 flex items-center gap-1 text-[11px] font-bold">
-                  <Printer className="h-3.5 w-3.5 text-[#C5A059]" /> Impresora de Stickers
-                  (1.25&quot;×1.00&quot;)
+              <div className="boutique-muted space-y-2 rounded-2xl p-3.5">
+                <label className="flex items-center gap-1 text-xs font-bold">
+                  <Printer className="h-3.5 w-3.5 text-[#C5A059]" /> Impresora de Etiquetas / Stickers
                 </label>
+                <p className="text-boutique-secondary text-[11px]">
+                  Para imprimir etiquetas adhesivas de precio y código de barras (1.25&quot; × 1.00&quot;).
+                </p>
                 <select
                   value={localCfg.impresora_etiquetas}
                   onChange={(e) =>
@@ -488,7 +518,7 @@ export function ReportsAndSettingsScreen({
                   }
                   className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
                 >
-                  <option value="">Impresora predeterminada / Diálogo Windows</option>
+                  <option value="">Preguntar al imprimir / Predeterminada</option>
                   {printers.map((p) => (
                     <option key={p.name} value={p.name}>
                       {p.displayName || p.name}
@@ -506,16 +536,16 @@ export function ReportsAndSettingsScreen({
                   }
                   className="boutique-input w-full rounded-xl px-2.5 py-2 text-xs"
                 >
-                  <option value="TSPL_RAW">TSPL Directo (Xprinter / 3nStar / Agiler)</option>
-                  <option value="WINDOWS_PRINT">Driver Estándar Windows (1.25&quot;×1.00&quot;)</option>
+                  <option value="TSPL_RAW">Impresora térmica de etiquetas (Xprinter / 3nStar)</option>
+                  <option value="WINDOWS_PRINT">Impresora normal de Windows (1.25&quot; × 1.00&quot;)</option>
                 </select>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
               <div>
                 <label className="text-boutique-secondary mb-1 block text-[11px] font-bold">
-                  Desc. máx. cajera sin PIN (%)
+                  Descuento máximo de cajera sin clave (%)
                 </label>
                 <input
                   type="number"
@@ -530,39 +560,65 @@ export function ReportsAndSettingsScreen({
                   }
                   className="boutique-input w-full rounded-xl px-3 py-2 text-xs font-bold"
                 />
+                <p className="text-boutique-secondary mt-1 text-[11px]">
+                  Si una cajera aplica un descuento mayor a este porcentaje, el sistema pedirá clave
+                  del Admin.
+                </p>
               </div>
-              <div className="sm:col-span-2">
+
+              <div className="lg:col-span-2">
                 <label className="text-boutique-secondary mb-1 block text-[11px] font-bold">
-                  Pie de ticket / Políticas de cambio
+                  Mensaje final del recibo y políticas de cambio
                 </label>
-                <input
+                <textarea
+                  rows={3}
                   value={localCfg.pie_ticket}
                   onChange={(e) => setLocalCfg({ ...localCfg, pie_ticket: e.target.value })}
-                  className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
+                  placeholder={'¡Gracias por su compra!\nCambios dentro de 7 días con etiqueta y ticket.'}
+                  className="boutique-input w-full resize-y rounded-xl px-3 py-2 text-xs leading-relaxed"
                 />
+                <p className="text-boutique-secondary mt-1 text-[11px]">
+                  Escribe normalmente y presiona la tecla <b>Enter</b> cuando quieras pasar a otra línea.
+                </p>
+                {localCfg.pie_ticket.trim() && (
+                  <div className="boutique-muted mt-2 rounded-xl border border-dashed border-[#C5A059]/45 px-3 py-2 text-center text-[11px]">
+                    <div className="text-boutique-secondary mb-1 text-[10px] font-bold uppercase tracking-wider">
+                      Así saldrá al final del recibo:
+                    </div>
+                    {normalizeMultilineText(localCfg.pie_ticket)
+                      .split('\n')
+                      .map((line, idx) => (
+                        <div key={idx} className="min-h-[1rem] font-medium">
+                          {line || ' '}
+                        </div>
+                      ))}
+                  </div>
+                )}
               </div>
             </div>
 
             <div className="flex flex-wrap gap-5 pt-1 text-xs font-semibold">
-              <label className="flex items-center gap-2">
+              <label className="flex cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
                   checked={localCfg.cuadre_caja_obligatorio}
                   onChange={(e) =>
                     setLocalCfg({ ...localCfg, cuadre_caja_obligatorio: e.target.checked })
                   }
+                  className="accent-[#C5A059]"
                 />
-                Exigir apertura y cuadre de caja al turno
+                Pedir abrir caja con dinero inicial y hacer cuadre al cerrar turno
               </label>
-              <label className="flex items-center gap-2">
+              <label className="flex cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
                   checked={localCfg.abrir_gaveta_automatico}
                   onChange={(e) =>
                     setLocalCfg({ ...localCfg, abrir_gaveta_automatico: e.target.checked })
                   }
+                  className="accent-[#C5A059]"
                 />
-                Abrir gaveta RJ11 automáticamente al cobrar efectivo
+                Abrir el cajón del dinero automáticamente al cobrar en efectivo
               </label>
             </div>
 
@@ -575,12 +631,12 @@ export function ReportsAndSettingsScreen({
                 onClick={() =>
                   repo
                     .abrirGaveta()
-                    .then(() => showToast('ok', 'Pulso enviado a la gaveta RJ11.'))
+                    .then(() => showToast('ok', 'Se envió la señal para abrir la caja de dinero.'))
                     .catch((err) => showToast('err', err.message))
                 }
                 className="boutique-card rounded-xl px-4 py-2.5 text-xs font-bold hover:border-[#C5A059]"
               >
-                Probar Gaveta RJ11
+                Probar Abrir Caja de Dinero
               </button>
             </div>
           </form>

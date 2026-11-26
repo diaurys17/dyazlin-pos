@@ -1,4 +1,4 @@
-import { formatDateDO, formatRD } from './logic';
+import { formatDateDO, formatRD, normalizeMultilineText } from './logic';
 import type { EtiquetaPrintItem, PedidoTiktok, TiendaConfig, TurnoCaja, Venta } from './types';
 
 const LINE_WIDTH = 48;
@@ -146,7 +146,7 @@ export function buildEscPosReceipt(
   pushText(bytes, divider('='));
   bytes.push(...ESC_POS_ALIGN_CENTER);
   if (config.pie_ticket) {
-    for (const line of config.pie_ticket.split('\n')) {
+    for (const line of normalizeMultilineText(config.pie_ticket).split('\n')) {
       pushText(bytes, line);
     }
   }
@@ -349,7 +349,7 @@ export function buildReceiptHtml(
   <div class="line"></div>
   <div style="font-size:10.5px;">Pago: <b>${escapeHtml(venta.metodo_pago)}</b> ${venta.cambio_devuelto > 0 ? `| Cambio: ${formatRD(venta.cambio_devuelto)}` : ''}</div>
   <div class="line"></div>
-  <div class="center" style="font-size:10px;">${escapeHtml(config.pie_ticket).replace(/\n/g, '<br/>')}</div>
+  <div class="center" style="font-size:10px;">${escapeHtml(normalizeMultilineText(config.pie_ticket)).replace(/\n/g, '<br/>')}</div>
 </body>
 </html>`;
 }
@@ -459,7 +459,7 @@ export function buildDigitalBoutiqueInvoiceHtml(
     </div>
 
     <div class="footer">
-      ${escapeHtml(config.pie_ticket).replace(/\n/g, '<br/>')}
+      ${escapeHtml(normalizeMultilineText(config.pie_ticket)).replace(/\n/g, '<br/>')}
     </div>
   </div>
 </body>
