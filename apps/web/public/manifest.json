@@ -1,0 +1,17 @@
+{
+  "name": "D'Yazlin Variedades POS",
+  "short_name": "D'Yazlin POS",
+  "description": "Boutique POS, Inventario Matriz y Pedidos TikTok",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F5",
+  "theme_color": "#C5A059",
+  "icons": [
+    {
+      "src": "./logo-dyazlin.jpg",
+      "sizes": "1024x1024",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

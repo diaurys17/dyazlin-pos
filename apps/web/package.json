@@ -1,0 +1,30 @@
+{
+  "name": "@yazlin/web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Web App / PWA Móvil para Pedidos TikTok y Administración Remota - D'Yazlin Variedades",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.119.2",
+    "@yazlin/shared": "workspace:*",
+    "@yazlin/ui": "workspace:*",
+    "lucide-react": "1.80.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2",
+    "vite": "8.3.8"
+  }
+}

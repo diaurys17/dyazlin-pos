@@ -1,0 +1,286 @@
+import { useEffect, useState } from 'react';
+import {
+  BarChart3,
+  Calculator,
+  Cloud,
+  CloudOff,
+  LogOut,
+  Moon,
+  RefreshCcw,
+  Shirt,
+  ShoppingCart,
+  Sun,
+  Users,
+  Video,
+} from 'lucide-react';
+import {
+  canPerformAction,
+  type PosRepository,
+  type SyncStatus,
+  type TiendaConfig,
+  type TurnoCaja,
+  type Usuario,
+} from '@yazlin/shared';
+import { BrandLogo } from './components/BrandLogo';
+import { LoginScreen } from './screens/LoginScreen';
+import { PosScreen } from './screens/PosScreen';
+import { TiktokOrdersScreen } from './screens/TiktokOrdersScreen';
+import { InventoryScreen } from './screens/InventoryScreen';
+import { ClientsVipScreen } from './screens/ClientsVipScreen';
+import { ReturnsScreen } from './screens/ReturnsScreen';
+import { CashRegisterScreen } from './screens/CashRegisterScreen';
+import { ReportsAndSettingsScreen } from './screens/ReportsAndSettingsScreen';
+
+type TabId =
+  | 'POS'
+  | 'TIKTOK'
+  | 'INVENTARIO'
+  | 'CLIENTAS'
+  | 'DEVOLUCIONES'
+  | 'CAJA'
+  | 'REPORTES';
+
+interface PosAppShellProps {
+  repo: PosRepository;
+  defaultTab?: TabId;
+}
+
+const THEME_STORAGE_KEY = 'yazlin_theme_mode';
+
+export function PosAppShell({ repo, defaultTab }: PosAppShellProps) {
+  const [config, setConfig] = useState<TiendaConfig | null>(null);
+  const [user, setUser] = useState<Usuario | null>(null);
+  const [turnoActivo, setTurnoActivo] = useState<TurnoCaja | null>(null);
+  const [activeTab, setActiveTab] = useState<TabId>(defaultTab ?? 'POS');
+  const [theme, setTheme] = useState<'boutique' | 'gala'>(() =>
+    typeof localStorage !== 'undefined' && localStorage.getItem(THEME_STORAGE_KEY) === 'gala'
+      ? 'gala'
+      : 'boutique'
+  );
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>({
+    online: true,
+    pendingCount: 0,
+    lastSyncedAt: null,
+    lastError: null,
+  });
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      if (theme === 'gala') {
+        document.documentElement.setAttribute('data-theme', 'gala');
+      } else {
+        document.documentElement.removeAttribute('data-theme');
+      }
+    }
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    repo.getConfig().then(setConfig).catch(console.error);
+    const refreshSync = () => {
+      repo.getSyncStatus().then(setSyncStatus).catch(() => {});
+    };
+    refreshSync();
+    const timer = setInterval(refreshSync, 5000);
+    return () => clearInterval(timer);
+  }, [repo]);
+
+  useEffect(() => {
+    if (!user) return;
+    repo.getTurnoActivo(user.id).then(setTurnoActivo).catch(() => {});
+    if (!defaultTab) {
+      setActiveTab(user.rol === 'TIKTOK' ? 'TIKTOK' : 'POS');
+    }
+  }, [user, repo, defaultTab]);
+
+  if (!user || !config) {
+    return (
+      <LoginScreen
+        repo={repo}
+        config={config}
+        onLoggedIn={(loggedUser) => setUser(loggedUser)}
+      />
+    );
+  }
+
+  const isAdmin = canPerformAction(user.rol, 'VER_REPORTES_FINANCIEROS');
+
+  const navItems: Array<{ id: TabId; label: string; icon: typeof ShoppingCart; show: boolean }> = [
+    { id: 'POS', label: 'Caja', icon: ShoppingCart, show: true },
+    { id: 'TIKTOK', label: 'TikTok & Envíos', icon: Video, show: true },
+    { id: 'INVENTARIO', label: 'Ropa & Matriz', icon: Shirt, show: true },
+    { id: 'CLIENTAS', label: 'Clientas VIP', icon: Users, show: true },
+    { id: 'DEVOLUCIONES', label: 'Cambios / Vales', icon: RefreshCcw, show: true },
+    { id: 'CAJA', label: 'Cuadre', icon: Calculator, show: true },
+    { id: 'REPORTES', label: 'Dueña / Ajustes', icon: BarChart3, show: isAdmin },
+  ];
+
+  return (
+    <div className="boutique-canvas flex h-screen w-screen flex-col overflow-hidden">
+      {/* Barra Superior Minimalista Boutique */}
+      <header className="boutique-card flex shrink-0 items-center justify-between border-x-0 border-t-0 px-4 py-2.5">
+        <div className="flex items-center gap-3">
+          <BrandLogo variant="monogram" className="h-10 w-10 shrink-0" />
+          <div>
+            <div className="font-editorial text-lg font-bold leading-none tracking-wider">
+              {config.nombre_tienda}
+            </div>
+            <div className="text-boutique-secondary mt-0.5 flex items-center gap-2 text-[11px] font-semibold">
+              <span>
+                {user.nombre} • <b className="text-gold">{user.rol}</b>
+              </span>
+              <span
+                className={`hidden rounded-full px-2 py-0.5 text-[10px] font-bold sm:inline-block ${
+                  turnoActivo
+                    ? 'bg-emerald-500/15 text-emerald-700'
+                    : 'bg-amber-500/15 text-amber-700'
+                }`}
+              >
+                {turnoActivo ? 'Caja Abierta' : 'Caja Cerrada'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Navegación Desktop */}
+        <nav className="hidden items-center gap-1 lg:flex">
+          {navItems
+            .filter((n) => n.show)
+            .map(({ id, label, icon: Icon }) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveTab(id)}
+                  className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                    active
+                      ? 'bg-gold-soft border border-[#C5A059] shadow-xs'
+                      : 'text-boutique-secondary hover:bg-[#C5A059]/10'
+                  }`}
+                >
+                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#C5A059]' : ''}`} />
+                  {label}
+                </button>
+              );
+            })}
+        </nav>
+
+        <div className="flex items-center gap-2">
+          {/* Toggle Modo Boutique (Claro) / Modo Gala (Oscuro) */}
+          <button
+            type="button"
+            onClick={() => setTheme((prev) => (prev === 'boutique' ? 'gala' : 'boutique'))}
+            title={theme === 'boutique' ? 'Cambiar a Modo Gala (Oscuro)' : 'Cambiar a Modo Boutique (Claro)'}
+            className="boutique-muted flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition hover:border-[#C5A059]"
+          >
+            {theme === 'boutique' ? (
+              <>
+                <Moon className="h-3.5 w-3.5 text-[#C5A059]" />
+                <span className="hidden xl:inline">Gala</span>
+              </>
+            ) : (
+              <>
+                <Sun className="h-3.5 w-3.5 text-[#D4B16A]" />
+                <span className="hidden xl:inline">Boutique</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => repo.triggerSyncNow().then(setSyncStatus).catch(() => {})}
+            title={
+              syncStatus.online
+                ? `Nube conectada (${syncStatus.pendingCount} pendientes)`
+                : `Modo sin internet (${syncStatus.pendingCount} cambios locales)`
+            }
+            className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+              syncStatus.online
+                ? 'bg-emerald-500/15 text-emerald-700'
+                : 'bg-amber-500/15 text-amber-700'
+            }`}
+          >
+            {syncStatus.online ? <Cloud className="h-3.5 w-3.5" /> : <CloudOff className="h-3.5 w-3.5" />}
+            <span className="hidden sm:inline">
+              {syncStatus.online
+                ? syncStatus.pendingCount > 0
+                  ? `Sync (${syncStatus.pendingCount})`
+                  : 'Nube OK'
+                : `Offline (${syncStatus.pendingCount})`}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setUser(null)}
+            className="boutique-card flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold transition hover:border-[#C5A059]"
+          >
+            <LogOut className="h-3.5 w-3.5 text-[#C5A059]" />
+            <span className="hidden sm:inline">Salir</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Área Principal */}
+      <main className="flex-1 overflow-hidden p-3 sm:p-5">
+        {activeTab === 'POS' && (
+          <PosScreen
+            repo={repo}
+            user={user}
+            config={config}
+            turnoActivo={turnoActivo}
+            onTurnoChanged={setTurnoActivo}
+          />
+        )}
+        {activeTab === 'TIKTOK' && (
+          <TiktokOrdersScreen repo={repo} user={user} config={config} turnoActivo={turnoActivo} />
+        )}
+        {activeTab === 'INVENTARIO' && <InventoryScreen repo={repo} user={user} />}
+        {activeTab === 'CLIENTAS' && <ClientsVipScreen repo={repo} config={config} />}
+        {activeTab === 'DEVOLUCIONES' && <ReturnsScreen repo={repo} user={user} />}
+        {activeTab === 'CAJA' && (
+          <CashRegisterScreen
+            repo={repo}
+            user={user}
+            config={config}
+            turnoActivo={turnoActivo}
+            onTurnoChanged={setTurnoActivo}
+          />
+        )}
+        {activeTab === 'REPORTES' && (
+          <ReportsAndSettingsScreen
+            repo={repo}
+            user={user}
+            config={config}
+            onConfigUpdated={setConfig}
+          />
+        )}
+      </main>
+
+      {/* Navegación Móvil / Tablet Inferior */}
+      <nav className="boutique-card flex shrink-0 justify-around border-x-0 border-b-0 py-1.5 lg:hidden">
+        {navItems
+          .filter((n) => n.show)
+          .map(({ id, label, icon: Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] font-bold ${
+                  active ? 'text-[#C5A059]' : 'text-boutique-secondary'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                <span className="max-w-[58px] truncate">{label}</span>
+              </button>
+            );
+          })}
+      </nav>
+    </div>
+  );
+}

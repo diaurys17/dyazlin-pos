@@ -1,0 +1,23 @@
+{
+  "name": "@yazlin/shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts",
+    "./logic": "./src/logic.ts",
+    "./templates": "./src/templates.ts",
+    "./supabase": "./src/supabaseClient.ts",
+    "./supabaseRepo": "./src/supabaseRepo.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.119.2"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

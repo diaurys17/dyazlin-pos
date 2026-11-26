@@ -1,0 +1,70 @@
+{
+  "name": "@yazlin/desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Aplicación de Escritorio Windows Offline-First para D'Yazlin Variedades",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "tsx scripts/dev.ts",
+    "build:electron": "tsx scripts/buildElectron.ts",
+    "build:renderer": "vite build",
+    "build": "tsx scripts/buildElectron.ts && vite build",
+    "package:win": "tsx scripts/buildElectron.ts && vite build && electron-builder --win",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.119.2",
+    "@yazlin/shared": "workspace:*",
+    "@yazlin/ui": "workspace:*",
+    "electron-updater": "6.8.11",
+    "lucide-react": "1.80.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "26.6.10",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "tailwindcss": "4.3.5",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vite": "8.3.8"
+  },
+  "build": {
+    "appId": "com.dyazlin.pos",
+    "productName": "D'Yazlin POS",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "D'Yazlin POS"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "diaurys17",
+        "repo": "dyazlin-pos"
+      }
+    ]
+  }
+}

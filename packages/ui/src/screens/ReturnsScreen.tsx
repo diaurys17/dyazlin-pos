@@ -1,0 +1,227 @@
+import { useState, type FormEvent } from 'react';
+import { RefreshCcw, Search, Ticket } from 'lucide-react';
+import {
+  canPerformAction,
+  formatDateDO,
+  formatRD,
+  type DevolucionVale,
+  type PosRepository,
+  type Usuario,
+  type Venta,
+} from '@yazlin/shared';
+import { AdminPinModal } from '../components/AdminPinModal';
+
+interface ReturnsScreenProps {
+  repo: PosRepository;
+  user: Usuario;
+}
+
+export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
+  const [ticketSearch, setTicketSearch] = useState('');
+  const [venta, setVenta] = useState<Venta | null>(null);
+  const [selectedProdId, setSelectedProdId] = useState('');
+  const [cantidad, setCantidad] = useState('1');
+  const [tipo, setTipo] = useState<'SALDO_A_FAVOR' | 'CAMBIO_PRENDA'>('SALDO_A_FAVOR');
+  const [motivo, setMotivo] = useState('Cambio de talla');
+  const [valeGenerado, setValeGenerado] = useState<DevolucionVale | null>(null);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [toast, setToast] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const showToast = (type: 'ok' | 'err', msg: string) => {
+    setToast({ type, msg });
+    setTimeout(() => setToast(null), 4000);
+  };
+
+  const handleSearchTicket = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!ticketSearch.trim()) return;
+    const found = await repo.getVentaByTicket(ticketSearch.trim());
+    if (!found) {
+      setVenta(null);
+      showToast('err', 'No se encontró ninguna venta con ese número de ticket.');
+      return;
+    }
+    setVenta(found);
+    setSelectedProdId(found.items?.[0]?.producto_id ?? '');
+    setValeGenerado(null);
+  };
+
+  const executeReturn = async (adminId: string) => {
+    if (!venta || !selectedProdId) return;
+    setBusy(true);
+    try {
+      const vale = await repo.registrarDevolucion({
+        venta_original_id: venta.id,
+        autorizado_por_admin_id: adminId,
+        producto_id: selectedProdId,
+        cantidad: Math.max(1, Number(cantidad || 1)),
+        tipo,
+        motivo: motivo.trim() || 'Cambio / devolución',
+      });
+      setValeGenerado(vale);
+      showToast('ok', 'Devolución registrada. Prenda devuelta al inventario.');
+    } catch (err) {
+      showToast('err', err instanceof Error ? err.message : 'Error registrando devolución');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStartReturn = (e: FormEvent) => {
+    e.preventDefault();
+    if (!venta || !selectedProdId) return;
+    if (canPerformAction(user.rol, 'AUTORIZAR_DEVOLUCION')) {
+      executeReturn(user.id);
+    } else {
+      setAdminModalOpen(true);
+    }
+  };
+
+  return (
+    <div className="mx-auto flex h-full max-w-3xl flex-col gap-4 overflow-y-auto">
+      <div>
+        <h1 className="font-editorial flex items-center gap-2 text-2xl font-bold">
+          <RefreshCcw className="h-5 w-5 text-[#C5A059]" />
+          Cambios de Talla y Vales Boutique
+        </h1>
+        <p className="text-boutique-secondary text-xs">
+          Regresa la prenda al inventario y emite una nota de crédito para usar en caja.
+        </p>
+      </div>
+
+      <form onSubmit={handleSearchTicket} className="flex gap-2">
+        <div className="relative flex-1">
+          <Search className="text-gold absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2" />
+          <input
+            value={ticketSearch}
+            onChange={(e) => setTicketSearch(e.target.value.toUpperCase())}
+            placeholder="Número de ticket (ej. T-123456)"
+            className="boutique-input w-full rounded-xl py-3 pl-10 pr-4 text-sm font-bold uppercase"
+          />
+        </div>
+        <button
+          type="submit"
+          className="btn-gold rounded-xl px-5 py-2.5 text-xs font-black"
+        >
+          Buscar Ticket
+        </button>
+      </form>
+
+      {venta && (
+        <form
+          onSubmit={handleStartReturn}
+          className="boutique-card space-y-4 rounded-2xl p-5 shadow-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7DFD0] pb-3">
+            <div>
+              <div className="text-sm font-black">Ticket {venta.numero_ticket}</div>
+              <div className="text-boutique-secondary text-xs">
+                {formatDateDO(venta.created_at)} • Estado: <b>{venta.estado}</b>
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="text-boutique-secondary text-xs">Total original</div>
+              <div className="text-base font-black text-[#A68139]">{formatRD(venta.total)}</div>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-bold">
+              1. Selecciona la prenda devuelta
+            </label>
+            <select
+              value={selectedProdId}
+              onChange={(e) => setSelectedProdId(e.target.value)}
+              className="boutique-input w-full rounded-xl px-3 py-2.5 text-xs font-semibold"
+            >
+              {(venta.items ?? []).map((item) => (
+                <option key={item.id} value={item.producto_id}>
+                  {item.cantidad}x {item.nombre_snapshot} (Talla {item.talla_snapshot}) —{' '}
+                  {formatRD(item.precio_unitario)} c/u
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-bold">Cantidad</label>
+              <input
+                type="number"
+                min="1"
+                value={cantidad}
+                onChange={(e) => setCantidad(e.target.value)}
+                className="boutique-input w-full rounded-xl px-3 py-2 text-xs font-bold"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-bold">Tipo de gestión</label>
+              <select
+                value={tipo}
+                onChange={(e) => setTipo(e.target.value as 'SALDO_A_FAVOR' | 'CAMBIO_PRENDA')}
+                className="boutique-input w-full rounded-xl px-3 py-2 text-xs font-semibold"
+              >
+                <option value="SALDO_A_FAVOR">Generar Vale con Saldo a Favor (canjeable en caja)</option>
+                <option value="CAMBIO_PRENDA">Cambio directo de prenda / talla (sin vale)</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-bold">Motivo</label>
+            <input
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+              className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={busy || venta.estado === 'ANULADA'}
+            className="btn-gold w-full rounded-xl py-3 text-xs font-black disabled:opacity-50"
+          >
+            {busy ? 'Procesando...' : 'Autorizar Devolución y Devolver Prenda al Stock'}
+          </button>
+        </form>
+      )}
+
+      {valeGenerado && (
+        <div className="bg-gold-soft rounded-2xl border-2 border-[#C5A059] p-5 text-center">
+          <Ticket className="mx-auto mb-2 h-8 w-8 text-[#C5A059]" />
+          <div className="text-xs font-bold uppercase tracking-widest">Vale Boutique Generado</div>
+          <div className="mt-1 font-mono text-2xl font-black">{valeGenerado.codigo_vale}</div>
+          <div className="mt-1 text-sm font-bold text-[#A68139]">
+            Saldo disponible: {formatRD(valeGenerado.saldo_disponible)}
+          </div>
+          <p className="text-boutique-secondary mt-2 text-xs">
+            La clienta puede canjear este código en Caja usando el método de pago &quot;Vale&quot;.
+          </p>
+        </div>
+      )}
+
+      <AdminPinModal
+        open={adminModalOpen}
+        title="Autorización de Cambio / Devolución"
+        description="Se requiere el PIN de la Dueña o Socio para devolver prendas y generar vales."
+        repo={repo}
+        onClose={() => setAdminModalOpen(false)}
+        onSuccess={(admin) => {
+          setAdminModalOpen(false);
+          executeReturn(admin.id);
+        }}
+      />
+
+      {toast && (
+        <div
+          className={`fixed bottom-5 right-5 z-50 rounded-xl px-4 py-3 text-xs font-bold text-white shadow-xl ${
+            toast.type === 'ok' ? 'bg-emerald-700' : 'bg-rose-700'
+          }`}
+        >
+          {toast.msg}
+        </div>
+      )}
+    </div>
+  );
+}

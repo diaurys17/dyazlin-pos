@@ -1,0 +1,17 @@
+node_modules/
+dist/
+dist-electron/
+release/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.log
+*.tsbuildinfo
+supabase/.temp/
+.DS_Store
+Thumbs.db

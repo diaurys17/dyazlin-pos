@@ -1,0 +1,22 @@
+{
+  "name": "dyazlin-pos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sistema POS e Inventario Offline-First + Nube TikTok para D'Yazlin Variedades",
+  "scripts": {
+    "dev:desktop": "corepack pnpm --filter @yazlin/desktop dev",
+    "dev:web": "corepack pnpm --filter @yazlin/web dev",
+    "build:desktop": "corepack pnpm --filter @yazlin/desktop build",
+    "build:web": "corepack pnpm --filter @yazlin/web build",
+    "package:win": "corepack pnpm --filter @yazlin/desktop package:win",
+    "test": "vitest run",
+    "typecheck": "corepack pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

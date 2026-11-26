@@ -1,0 +1,201 @@
+import { describe, expect, it } from 'vitest';
+import {
+  calculateCartTotals,
+  calculateCashChange,
+  calculateCuadreVariance,
+  canPerformAction,
+  generateCompactBarcode,
+} from './logic';
+import { buildDigitalBoutiqueInvoiceHtml, buildEscPosReceipt, buildTsplLabels } from './templates';
+import type { Producto, Venta } from './types';
+
+const sampleProduct: Producto = {
+  id: 'p1',
+  codigo_barras: 'DY00101',
+  nombre: 'Blusa Rib Negra',
+  categoria_id: 'cat1',
+  talla: 'M',
+  color: 'Negro',
+  es_pieza_unica: false,
+  costo_compra: 220,
+  precio_detalle: 500,
+  precio_mayor: 380,
+  minimo_mayor: 3,
+  stock_total: 20,
+  stock_reservado: 2,
+  stock_disponible: 18,
+  imagen_url: null,
+  activo: true,
+  created_at: '2026-11-25T10:00:00Z',
+  updated_at: '2026-11-25T10:00:00Z',
+};
+
+describe('Lógica de negocio D\'Yazlin POS', () => {
+  it('aplica precio detalle y cambia automáticamente a precio mayor al alcanzar el mínimo', () => {
+    const detalle = calculateCartTotals([
+      { producto: sampleProduct, cantidad: 2, tipo_precio: 'DETALLE' },
+    ]);
+    expect(detalle.total).toBe(1000);
+    expect(detalle.items[0].tipo_precio).toBe('DETALLE');
+
+    const mayor = calculateCartTotals([
+      { producto: sampleProduct, cantidad: 3, tipo_precio: 'DETALLE' },
+    ]);
+    expect(mayor.total).toBe(1140); // 3 * 380
+    expect(mayor.items[0].tipo_precio).toBe('MAYOR');
+  });
+
+  it('mantiene ITBIS en 0 en modo INTERNO y lo calcula en modo ECF', () => {
+    const interno = calculateCartTotals(
+      [{ producto: sampleProduct, cantidad: 1, tipo_precio: 'DETALLE' }],
+      { modoFiscal: 'INTERNO', tasaItbis: 0.18 }
+    );
+    expect(interno.itbis_total).toBe(0);
+    expect(interno.total).toBe(500);
+
+    const ecf = calculateCartTotals(
+      [{ producto: sampleProduct, cantidad: 1, tipo_precio: 'DETALLE' }],
+      { modoFiscal: 'ECF', tasaItbis: 0.18 }
+    );
+    expect(ecf.itbis_total).toBe(90);
+    expect(ecf.total).toBe(590);
+  });
+
+  it('calcula cambio de efectivo y cuadre de caja correctamente', () => {
+    expect(calculateCashChange(750, 1000)).toBe(250);
+    expect(calculateCashChange(750, 700)).toBe(0);
+
+    const cuadre = calculateCuadreVariance(
+      {
+        fondo_inicial: 2000,
+        efectivo_esperado: 3500,
+        tarjeta_esperado: 1500,
+        transferencia_esperado: 800,
+      },
+      {
+        efectivo_contado: 5400, // faltan 100 vs (2000 + 3500)
+        tarjeta_contado: 1500,
+        transferencia_contado: 800,
+      }
+    );
+    expect(cuadre.diferencia_efectivo).toBe(-100);
+    expect(cuadre.diferencia_total).toBe(-100);
+  });
+
+  it('separa permisos estrictamente entre ADMIN y CAJERA', () => {
+    expect(canPerformAction('ADMIN', 'VER_COSTOS_GANANCIAS')).toBe(true);
+    expect(canPerformAction('CAJERA', 'VER_COSTOS_GANANCIAS')).toBe(false);
+    expect(canPerformAction('TIKTOK', 'ANULAR_VENTA')).toBe(false);
+  });
+
+  it('genera códigos compactos aptos para etiquetas de 1.25 x 1.00', () => {
+    const code = generateCompactBarcode('BLU', 42);
+    expect(code).toBe('BLU00042');
+    expect(code.length).toBeLessThanOrEqual(10);
+  });
+
+  it('incluye pulso ESC/POS de apertura de gaveta RJ11 cuando hay pago en efectivo', () => {
+    const venta: Venta = {
+      id: 'v1',
+      numero_ticket: 'T-000123',
+      canal: 'TIENDA_FISICA',
+      cliente_id: null,
+      usuario_id: 'u1',
+      turno_caja_id: 't1',
+      subtotal: 500,
+      descuento_total: 0,
+      itbis_total: 0,
+      costo_envio: 0,
+      total: 500,
+      metodo_pago: 'EFECTIVO',
+      monto_efectivo: 500,
+      monto_tarjeta: 0,
+      monto_transferencia: 0,
+      monto_vale: 0,
+      vale_codigo_usado: null,
+      referencia_transferencia: null,
+      cambio_devuelto: 0,
+      estado: 'COMPLETADA',
+      tipo_comprobante: 'INT',
+      ncf_ecf: null,
+      dgii_estado: null,
+      dgii_track_id: null,
+      dgii_qr_url: null,
+      created_at: '2026-11-25T15:00:00Z',
+      items: [],
+    };
+    const bytes = buildEscPosReceipt(venta, {
+      nombre_tienda: "D'YAZLIN VARIEDADES",
+      eslogan: 'Moda y Estilo',
+      telefono: '809-000-0000',
+      direccion: 'Santiago',
+      rnc: null,
+      pie_ticket: 'Gracias por su compra',
+      abrir_gaveta_automatico: true,
+    });
+    // Verifica que contenga ESC p (0x1b, 0x70) al final para abrir gaveta RJ11
+    const hasDrawerKick = bytes.some((b, idx) => b === 0x1b && bytes[idx + 1] === 0x70);
+    expect(hasDrawerKick).toBe(true);
+  });
+
+  it('genera comandos TSPL exactos para etiquetas de 1.25 x 1.00 pulgadas', () => {
+    const tspl = buildTsplLabels([
+      {
+        codigo_barras: 'DY00101',
+        nombre: 'Blusa Rib Negra',
+        talla: 'M',
+        precio_detalle: 500,
+        copias: 4,
+      },
+    ]);
+    expect(tspl).toContain('SIZE 31.75 mm, 25.4 mm');
+    expect(tspl).toContain('BARCODE 12,52,"128"');
+    expect(tspl).toContain('PRINT 1,4');
+  });
+
+  it('genera Factura Digital Boutique con marco dorado y monograma DY', () => {
+    const venta: Venta = {
+      id: 'v2',
+      numero_ticket: 'T-999001',
+      canal: 'TIENDA_FISICA',
+      cliente_id: null,
+      cliente_nombre: 'Laura Méndez',
+      usuario_id: 'u1',
+      turno_caja_id: 't1',
+      subtotal: 1200,
+      descuento_total: 0,
+      itbis_total: 0,
+      costo_envio: 0,
+      total: 1200,
+      metodo_pago: 'TRANSFERENCIA',
+      monto_efectivo: 0,
+      monto_tarjeta: 0,
+      monto_transferencia: 1200,
+      monto_vale: 0,
+      vale_codigo_usado: null,
+      referencia_transferencia: 'REF-1',
+      cambio_devuelto: 0,
+      estado: 'COMPLETADA',
+      tipo_comprobante: 'INT',
+      ncf_ecf: null,
+      dgii_estado: null,
+      dgii_track_id: null,
+      dgii_qr_url: null,
+      created_at: '2026-11-25T18:00:00Z',
+      items: [],
+    };
+    const html = buildDigitalBoutiqueInvoiceHtml(
+      { kind: 'VENTA', venta },
+      {
+        nombre_tienda: "D'YAZLIN VARIEDADES",
+        eslogan: 'Variedades',
+        telefono: '809-000-0000',
+        direccion: 'Santiago',
+        pie_ticket: 'Gracias',
+      }
+    );
+    expect(html).toContain('#C5A059');
+    expect(html).toContain('#FAF8F5');
+    expect(html).toContain('Laura Méndez');
+  });
+});
