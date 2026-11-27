@@ -291,6 +291,29 @@ export function buildTsplLabels(
   return cmds.join('\r\n') + '\r\n';
 }
 
+function wrap80mmHtml(title: string, bodyHtml: string): string {
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>${escapeHtml(title)}</title>
+<style>
+  @page { size: 80mm auto; margin: 2mm; }
+  body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11.5px; width: 74mm; margin: 0 auto; color: #111; }
+  .center { text-align: center; }
+  .serif { font-family: Georgia, 'Times New Roman', serif; }
+  .monogram { display:inline-block; border:1.5px solid #111; padding:3px 8px; font-weight:bold; font-size:15px; letter-spacing:2px; margin-bottom:4px; }
+  .line { border-top: 1px dotted #444; margin: 7px 0; }
+  .line-strong { border-top: 1.5px solid #111; margin: 7px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .row-val { text-align: right; white-space: nowrap; }
+  .badge { border: 1px solid #000; padding: 0 3px; font-size: 10px; font-weight: bold; }
+</style>
+</head>
+<body>${bodyHtml}</body>
+</html>`;
+}
+
 /**
  * Ticket térmico 80mm estilizado para impresión HTML / respaldo.
  */
@@ -304,34 +327,23 @@ export function buildReceiptHtml(
       <tr>
         <td style="padding:3px 0;">
           <b>${i.cantidad}x</b> ${escapeHtml(i.nombre_snapshot)}
-          <span style="border:1px solid #000;padding:0 3px;font-size:10px;font-weight:bold;">${escapeHtml(i.talla_snapshot)}</span>
+          <span class="badge">${escapeHtml(i.talla_snapshot)}</span>
         </td>
-        <td style="text-align:right;white-space:nowrap;padding:3px 0;font-weight:bold;">${formatRD(i.subtotal)}</td>
+        <td class="row-val" style="padding:3px 0;font-weight:bold;">${formatRD(i.subtotal)}</td>
       </tr>`
     )
     .join('');
 
-  return `<!DOCTYPE html>
-<html lang="es">
-<head>
-<meta charset="utf-8" />
-<style>
-  @page { size: 80mm auto; margin: 2mm; }
-  body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11.5px; width: 74mm; margin: 0 auto; color: #111; }
-  .center { text-align: center; }
-  .serif { font-family: Georgia, 'Times New Roman', serif; }
-  .monogram { display:inline-block; border:1.5px solid #111; padding:3px 8px; font-weight:bold; font-size:15px; letter-spacing:2px; margin-bottom:4px; }
-  .line { border-top: 1px dotted #444; margin: 7px 0; }
-  table { width: 100%; border-collapse: collapse; font-size: 11px; }
-</style>
-</head>
-<body>
+  return wrap80mmHtml(
+    `Ticket ${venta.numero_ticket}`,
+    `
   <div class="center">
     <div class="monogram serif">DY</div>
     <div class="serif" style="font-size:16px;font-weight:bold;letter-spacing:1px;">${escapeHtml(config.nombre_tienda)}</div>
     ${config.eslogan ? `<div style="font-size:10px;letter-spacing:1.2px;text-transform:uppercase;">• ${escapeHtml(config.eslogan)} •</div>` : ''}
     ${config.direccion ? `<div style="font-size:10px;margin-top:2px;">${escapeHtml(config.direccion)}</div>` : ''}
     ${config.telefono ? `<div style="font-size:10px;">Tel: ${escapeHtml(config.telefono)}</div>` : ''}
+    ${config.rnc ? `<div style="font-size:10px;">RNC: ${escapeHtml(config.rnc)}</div>` : ''}
   </div>
   <div class="line"></div>
   <div style="font-size:10.5px;"><b>Ticket:</b> ${escapeHtml(venta.numero_ticket)} &nbsp;|&nbsp; ${venta.canal === 'TIKTOK_ENVIO' ? 'TikTok / Envío' : 'Tienda'}</div>
@@ -341,17 +353,122 @@ export function buildReceiptHtml(
   <table>${rows}</table>
   <div class="line"></div>
   <table>
-    <tr><td>Subtotal:</td><td style="text-align:right;">${formatRD(venta.subtotal)}</td></tr>
-    ${venta.descuento_total > 0 ? `<tr><td>Descuento:</td><td style="text-align:right;">-${formatRD(venta.descuento_total)}</td></tr>` : ''}
-    ${venta.costo_envio > 0 ? `<tr><td>Envío:</td><td style="text-align:right;">${formatRD(venta.costo_envio)}</td></tr>` : ''}
-    <tr style="font-size:14px;font-weight:900;"><td>TOTAL:</td><td style="text-align:right;">${formatRD(venta.total)}</td></tr>
+    <tr><td>Subtotal:</td><td class="row-val">${formatRD(venta.subtotal)}</td></tr>
+    ${venta.descuento_total > 0 ? `<tr><td>Descuento:</td><td class="row-val">-${formatRD(venta.descuento_total)}</td></tr>` : ''}
+    ${venta.costo_envio > 0 ? `<tr><td>Envío:</td><td class="row-val">${formatRD(venta.costo_envio)}</td></tr>` : ''}
+    <tr style="font-size:14px;font-weight:900;"><td>TOTAL:</td><td class="row-val">${formatRD(venta.total)}</td></tr>
   </table>
   <div class="line"></div>
   <div style="font-size:10.5px;">Pago: <b>${escapeHtml(venta.metodo_pago)}</b> ${venta.cambio_devuelto > 0 ? `| Cambio: ${formatRD(venta.cambio_devuelto)}` : ''}</div>
   <div class="line"></div>
-  <div class="center" style="font-size:10px;">${escapeHtml(normalizeMultilineText(config.pie_ticket)).replace(/\n/g, '<br/>')}</div>
-</body>
-</html>`;
+  <div class="center" style="font-size:10px;">${escapeHtml(normalizeMultilineText(config.pie_ticket)).replace(/\n/g, '<br/>')}</div>`
+  );
+}
+
+/**
+ * Guía de envío 80mm estilizada para impresión HTML limpia (Windows / PDF).
+ */
+export function buildShippingLabelHtml(
+  pedido: PedidoTiktok,
+  config: Pick<TiendaConfig, 'nombre_tienda' | 'telefono'>
+): string {
+  const totalPrendas = pedido.items.reduce((acc, i) => acc + i.cantidad, 0);
+  const pendienteCobro = Math.max(0, pedido.total_pedido - pedido.monto_abonado);
+  const itemsHtml = pedido.items
+    .map(
+      (i) => `
+      <tr>
+        <td style="padding:2.5px 0;">
+          <b>${i.cantidad}x</b> ${escapeHtml(i.nombre_snapshot)}
+          <span class="badge">${escapeHtml(i.talla_snapshot)}</span>
+        </td>
+      </tr>`
+    )
+    .join('');
+
+  return wrap80mmHtml(
+    `Guía ${pedido.numero_pedido}`,
+    `
+  <div class="center">
+    <div style="font-size:15px;font-weight:900;letter-spacing:1.2px;">GUÍA DE ENVÍO</div>
+    <div class="serif" style="font-size:13px;font-weight:bold;margin-top:2px;">[ DY ] ${escapeHtml(config.nombre_tienda)}</div>
+    ${config.telefono ? `<div style="font-size:10px;">Tel Tienda: ${escapeHtml(config.telefono)}</div>` : ''}
+  </div>
+  <div class="line-strong"></div>
+  <div style="font-size:11.5px;font-weight:bold;">PEDIDO: ${escapeHtml(pedido.numero_pedido)}</div>
+  <div style="font-size:12px;font-weight:900;margin-top:2px;">DESTINATARIO: ${escapeHtml(pedido.cliente?.nombre ?? 'Clienta TikTok')}</div>
+  ${pedido.cliente?.usuario_tiktok ? `<div style="font-size:10.5px;"><b>TikTok:</b> ${escapeHtml(pedido.cliente.usuario_tiktok)}</div>` : ''}
+  ${pedido.cliente?.whatsapp ? `<div style="font-size:10.5px;"><b>WhatsApp:</b> ${escapeHtml(pedido.cliente.whatsapp)}</div>` : ''}
+  ${pedido.cliente?.ciudad_provincia ? `<div style="font-size:10.5px;"><b>Ciudad/Prov:</b> ${escapeHtml(pedido.cliente.ciudad_provincia)}</div>` : ''}
+  ${pedido.cliente?.direccion ? `<div style="font-size:10.5px;"><b>Dirección:</b> ${escapeHtml(pedido.cliente.direccion)}</div>` : ''}
+  <div class="line"></div>
+  <table>
+    <tr><td>Entrega:</td><td class="row-val"><b>${escapeHtml(pedido.tipo_entrega)}</b></td></tr>
+    ${pedido.empresa_envio ? `<tr><td>Transporte:</td><td class="row-val">${escapeHtml(pedido.empresa_envio)}</td></tr>` : ''}
+    <tr><td>Estado Pago:</td><td class="row-val"><b>${escapeHtml(pedido.estado_pago)}</b></td></tr>
+    ${
+      pendienteCobro > 0
+        ? `<tr style="font-size:12.5px;font-weight:900;"><td>PENDIENTE COBRAR:</td><td class="row-val">${formatRD(pendienteCobro)}</td></tr>`
+        : `<tr><td colspan="2" style="padding-top:3px;font-weight:bold;">PAGADO COMPLETAMENTE</td></tr>`
+    }
+  </table>
+  <div class="line"></div>
+  <div style="font-size:11px;font-weight:bold;margin-bottom:2px;">PRENDAS (${totalPrendas}):</div>
+  <table>${itemsHtml}</table>
+  ${
+    pedido.notas
+      ? `<div class="line"></div><div style="font-size:10.5px;"><b>Notas:</b> ${escapeHtml(normalizeMultilineText(pedido.notas)).replace(/\n/g, '<br/>')}</div>`
+      : ''
+  }
+  <div class="line-strong"></div>`
+  );
+}
+
+/**
+ * Reporte de Cierre / Cuadre de Caja 80mm estilizado para impresión HTML limpia (Windows / PDF).
+ */
+export function buildCashCloseHtml(
+  turno: TurnoCaja,
+  config: Pick<TiendaConfig, 'nombre_tienda'>
+): string {
+  return wrap80mmHtml(
+    `Cuadre de Caja ${turno.id.slice(0, 8)}`,
+    `
+  <div class="center">
+    <div class="monogram serif">DY</div>
+    <div class="serif" style="font-size:14px;font-weight:bold;">${escapeHtml(config.nombre_tienda)}</div>
+    <div style="font-size:12px;font-weight:900;letter-spacing:0.8px;margin-top:2px;">CIERRE / CUADRE DE CAJA</div>
+  </div>
+  <div class="line-strong"></div>
+  <div style="font-size:10.5px;"><b>Cajero/a:</b> ${escapeHtml(turno.usuario_nombre ?? turno.usuario_id)}</div>
+  <div style="font-size:10.5px;"><b>Apertura:</b> ${escapeHtml(formatDateDO(turno.fecha_apertura))}</div>
+  <div style="font-size:10.5px;"><b>Cierre:</b> ${escapeHtml(formatDateDO(turno.fecha_cierre))}</div>
+  <div class="line"></div>
+  <table>
+    <tr><td>Fondo Inicial:</td><td class="row-val">${formatRD(turno.fondo_inicial)}</td></tr>
+    <tr><td>Ventas Efectivo:</td><td class="row-val">${formatRD(turno.efectivo_esperado)}</td></tr>
+    <tr><td>Ventas Tarjeta:</td><td class="row-val">${formatRD(turno.tarjeta_esperado)}</td></tr>
+    <tr><td>Ventas Transf.:</td><td class="row-val">${formatRD(turno.transferencia_esperado)}</td></tr>
+  </table>
+  <div class="line"></div>
+  <table>
+    <tr><td>Efectivo Contado:</td><td class="row-val">${formatRD(turno.efectivo_contado ?? 0)}</td></tr>
+    <tr><td>Tarjeta Contado:</td><td class="row-val">${formatRD(turno.tarjeta_contado ?? 0)}</td></tr>
+    <tr><td>Transf. Contada:</td><td class="row-val">${formatRD(turno.transferencia_contado ?? 0)}</td></tr>
+  </table>
+  <div class="line"></div>
+  <table>
+    <tr style="font-size:13px;font-weight:900;"><td>Diferencia Total:</td><td class="row-val">${formatRD(turno.diferencia ?? 0)}</td></tr>
+  </table>
+  ${
+    turno.notas_cierre
+      ? `<div class="line"></div><div style="font-size:10.5px;"><b>Notas:</b> ${escapeHtml(normalizeMultilineText(turno.notas_cierre)).replace(/\n/g, '<br/>')}</div>`
+      : ''
+  }
+  <div class="line-strong"></div>
+  <div style="margin-top:14px;font-size:10.5px;">Firma Cajero/a: _____________________</div>
+  <div style="margin-top:16px;font-size:10.5px;">Firma Admin: &nbsp;&nbsp;&nbsp;_____________________</div>`
+  );
 }
 
 /**

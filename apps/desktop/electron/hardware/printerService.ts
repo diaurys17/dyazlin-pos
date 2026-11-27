@@ -7,11 +7,13 @@ import { promisify } from 'node:util';
 import { BrowserWindow } from 'electron';
 import {
   AppError,
+  buildCashCloseHtml,
   buildEscPosCashClose,
   buildEscPosReceipt,
   buildEscPosShippingLabel,
   buildOpenDrawerBytes,
   buildReceiptHtml,
+  buildShippingLabelHtml,
   buildTsplLabels,
   type EtiquetaPrintItem,
   type PedidoTiktok,
@@ -173,15 +175,23 @@ Add-Type -TypeDefinition $code
     }
   }
 
-  async imprimirTicketVenta(venta: Venta, config: TiendaConfig): Promise<void> {
-    if (config.impresora_recibos_tipo === 'BROWSER') {
-      const html = buildReceiptHtml(venta, config);
+  private isHtmlReceiptMode(config: TiendaConfig): boolean {
+    const mode = config.impresora_recibos_tipo as string;
+    return mode === 'BROWSER' || mode === 'WINDOWS_PRINT';
+  }
+
+  private async dispatchReceiptOutput(
+    config: TiendaConfig,
+    buildHtml: () => string,
+    buildEscPos: () => Uint8Array
+  ): Promise<void> {
+    if (this.isHtmlReceiptMode(config)) {
       const name = await this.resolvePrinterName(config.impresora_recibos);
-      await this.printSilentHtml(html, name);
+      await this.printSilentHtml(buildHtml(), name);
       return;
     }
 
-    const bytes = buildEscPosReceipt(venta, config);
+    const bytes = buildEscPos();
     if (config.impresora_recibos_tipo === 'NETWORK_IP' && config.impresora_recibos_ip) {
       await this.sendRawTcp(config.impresora_recibos_ip, bytes);
       return;
@@ -189,26 +199,30 @@ Add-Type -TypeDefinition $code
 
     const printerName = await this.resolvePrinterName(config.impresora_recibos);
     await this.sendRawWindowsSpooler(printerName, bytes);
+  }
+
+  async imprimirTicketVenta(venta: Venta, config: TiendaConfig): Promise<void> {
+    await this.dispatchReceiptOutput(
+      config,
+      () => buildReceiptHtml(venta, config),
+      () => buildEscPosReceipt(venta, config)
+    );
   }
 
   async imprimirGuiaEnvio(pedido: PedidoTiktok, config: TiendaConfig): Promise<void> {
-    const bytes = buildEscPosShippingLabel(pedido, config);
-    if (config.impresora_recibos_tipo === 'NETWORK_IP' && config.impresora_recibos_ip) {
-      await this.sendRawTcp(config.impresora_recibos_ip, bytes);
-      return;
-    }
-    const printerName = await this.resolvePrinterName(config.impresora_recibos);
-    await this.sendRawWindowsSpooler(printerName, bytes);
+    await this.dispatchReceiptOutput(
+      config,
+      () => buildShippingLabelHtml(pedido, config),
+      () => buildEscPosShippingLabel(pedido, config)
+    );
   }
 
   async imprimirCierreCaja(turno: TurnoCaja, config: TiendaConfig): Promise<void> {
-    const bytes = buildEscPosCashClose(turno, config);
-    if (config.impresora_recibos_tipo === 'NETWORK_IP' && config.impresora_recibos_ip) {
-      await this.sendRawTcp(config.impresora_recibos_ip, bytes);
-      return;
-    }
-    const printerName = await this.resolvePrinterName(config.impresora_recibos);
-    await this.sendRawWindowsSpooler(printerName, bytes);
+    await this.dispatchReceiptOutput(
+      config,
+      () => buildCashCloseHtml(turno, config),
+      () => buildEscPosCashClose(turno, config)
+    );
   }
 
   async abrirGaveta(config: TiendaConfig): Promise<void> {
