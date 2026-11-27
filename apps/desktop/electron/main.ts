@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, type WebContents } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import {
   AppError,
@@ -60,6 +60,33 @@ function handlePos<Args extends unknown[], R>(
   });
 }
 
+function hardenProductionWebContents(contents: WebContents): void {
+  if (!app.isPackaged) return;
+
+  contents.on('devtools-opened', () => {
+    contents.closeDevTools();
+  });
+
+  contents.on('before-input-event', (event, input) => {
+    const key = input.key.toUpperCase();
+    const isDevToolsCombo =
+      (input.control || input.meta) && input.shift && (key === 'I' || key === 'J' || key === 'C');
+    const isModifiedF12 =
+      key === 'F12' && (input.control || input.meta || input.shift || input.alt);
+
+    if (isDevToolsCombo || isModifiedF12) {
+      event.preventDefault();
+      return;
+    }
+
+    // Mantiene F12 sin modificadores llegando al renderer para Cobrar (F12);
+    // webPreferences.devTools = false y devtools-opened impiden abrir DevTools.
+    if (key === 'F12' && contents.isDevToolsOpened()) {
+      contents.closeDevTools();
+    }
+  });
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -72,6 +99,7 @@ function createWindow(): void {
       preload: join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      devTools: !app.isPackaged,
     },
   });
 
@@ -274,6 +302,11 @@ function registerIpcHandlers(): void {
 
 app.whenReady().then(() => {
   loadEnvIfPresent();
+  Menu.setApplicationMenu(null);
+  app.on('browser-window-created', (_event, win) => {
+    win.setMenuBarVisibility(false);
+    hardenProductionWebContents(win.webContents);
+  });
   logger = new LocalRotatingLogger(join(app.getPath('userData'), 'logs'));
   const dbPath = join(app.getPath('userData'), 'dyazlin-pos.sqlite');
   store = new SqlitePosStore(dbPath);

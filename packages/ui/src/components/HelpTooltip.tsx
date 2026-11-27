@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { HelpCircle } from 'lucide-react';
+import { matchesShortcut } from '@yazlin/shared';
 
 interface HelpTooltipProps {
   text: string;
@@ -119,7 +120,7 @@ export function HelpTooltip({ text, title, label, className = '' }: HelpTooltipP
       }
     };
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (matchesShortcut(e, 'CLOSE_OVERLAY')) setOpen(false);
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);

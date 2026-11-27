@@ -26,6 +26,7 @@ import {
   canPerformAction,
   formatRD,
   HELP_TEXTS,
+  matchesShortcut,
   type CartItemInput,
   type Categoria,
   type Cliente,
@@ -44,6 +45,7 @@ import { DigitalInvoiceModal } from '../components/DigitalInvoiceModal';
 import { buildToastPayload, UiToastBanner, type UiToastState } from '../components/ErrorNotice';
 import { HelpTooltip } from '../components/HelpTooltip';
 import { usePosDraft } from '../context/PosDraftContext';
+import { preventDefaultIfPosShortcut } from '../PosAppShell';
 
 interface PosScreenProps {
   repo: PosRepository;
@@ -458,33 +460,36 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
 
   const handleCheckout = () => executeCheckout(false);
 
-  // Atajos de teclado ágiles para la caja (F2 Buscar, F8 Esperar, F9 Limpiar, F12 Cobrar)
+  // Atajos de teclado ágiles para la caja (F2 Buscar, F8 Esperar, F9 Limpiar, F12 / Ctrl+Enter Cobrar)
   const shortcutHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
   shortcutHandlerRef.current = (e: KeyboardEvent) => {
+    preventDefaultIfPosShortcut(e);
+
     const modalBlocking =
       adminModal.open ||
       heldModalOpen ||
       Boolean(digitalInvoiceSale) ||
       (config.cuadre_caja_obligatorio && !turnoActivo);
 
-    if (e.key === 'Escape' && heldModalOpen) {
+    if (matchesShortcut(e, 'CLOSE_OVERLAY') && heldModalOpen) {
+      e.preventDefault();
       setHeldModalOpen(false);
       return;
     }
     if (modalBlocking) return;
 
-    if (e.key === 'F2') {
-      e.preventDefault();
+    if (matchesShortcut(e, 'FOCUS_SEARCH')) {
       scanInputRef.current?.focus();
       scanInputRef.current?.select();
-    } else if (e.key === 'F8' && cart.length > 0) {
-      e.preventDefault();
-      handleHoldCurrentTicket();
-    } else if (e.key === 'F9' && cart.length > 0) {
-      e.preventDefault();
+    } else if (matchesShortcut(e, 'HOLD_OR_VIEW_TICKETS')) {
+      if (cart.length > 0) {
+        handleHoldCurrentTicket();
+      } else if (heldTickets.length > 0) {
+        setHeldModalOpen(true);
+      }
+    } else if (matchesShortcut(e, 'CLEAR_CART') && cart.length > 0) {
       handleClearCart();
-    } else if (e.key === 'F12' && cart.length > 0 && !busy) {
-      e.preventDefault();
+    } else if (matchesShortcut(e, 'CHECKOUT') && cart.length > 0 && !busy) {
       void executeCheckout(false);
     }
   };

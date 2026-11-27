@@ -16,8 +16,10 @@ import {
 import {
   canPerformAction,
   HELP_TEXTS,
+  matchesShortcut,
   ROLE_LABELS,
   type PosRepository,
+  type ShortcutId,
   type SyncStatus,
   type TiendaConfig,
   type TurnoCaja,
@@ -50,6 +52,23 @@ interface PosAppShellProps {
 }
 
 const THEME_STORAGE_KEY = 'yazlin_theme_mode';
+
+const PREVENTED_BROWSER_SHORTCUTS: readonly ShortcutId[] = [
+  'TOGGLE_HELP',
+  'FOCUS_SEARCH',
+  'HOLD_OR_VIEW_TICKETS',
+  'CLEAR_CART',
+  'CHECKOUT',
+  'OPEN_COMMAND_PALETTE',
+];
+
+export function preventDefaultIfPosShortcut(e: KeyboardEvent): boolean {
+  if (PREVENTED_BROWSER_SHORTCUTS.some((id) => matchesShortcut(e, id))) {
+    e.preventDefault();
+    return true;
+  }
+  return false;
+}
 
 export function PosAppShell({ repo, defaultTab }: PosAppShellProps) {
   const [user, setUser] = useState<Usuario | null>(null);
@@ -120,6 +139,15 @@ function PosAppShellInner({
       setActiveTab(user.rol === 'TIKTOK' ? 'TIKTOK' : 'POS');
     }
   }, [user?.id, repo, defaultTab]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      preventDefaultIfPosShortcut(e);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   if (!user || !config) {
     return (
