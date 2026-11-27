@@ -26,6 +26,8 @@ import {
   type CrearPedidoInput,
   type CrearVentaInput,
   type DeleteUsuarioResult,
+  type DemoDataClearResult,
+  type DemoDataSeedResult,
   type DevolucionVale,
   type EstadoEnvioPedido,
   type LoteProductosInput,
@@ -42,6 +44,7 @@ import {
   type Usuario,
   type Venta,
 } from '@yazlin/shared';
+import { clearDemoStoreData, seedDemoStoreData } from './demoSeed';
 
 export interface SyncQueueRecord {
   id: string;
@@ -1857,5 +1860,13 @@ export class SqlitePosStore {
 
   close(): void {
     this.db.close();
+  }
+
+  seedDemoData(): DemoDataSeedResult {
+    return seedDemoStoreData(this.db);
+  }
+
+  clearDemoData(): DemoDataClearResult {
+    return clearDemoStoreData(this.db);
   }
 }

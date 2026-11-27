@@ -398,6 +398,21 @@ export interface PosDraftState {
   updatedAt: string;
 }
 
+export interface DemoDataSeedResult {
+  productosInsertados: number;
+  clientesInsertados: number;
+  pedidosInsertados: number;
+  valesInsertados: number;
+  valeCodigo: string;
+}
+
+export interface DemoDataClearResult {
+  productosEliminados: number;
+  clientesEliminados: number;
+  pedidosEliminados: number;
+  valesEliminados: number;
+}
+
 export interface PosRepository {
   readonly mode: 'DESKTOP_OFFLINE_FIRST' | 'WEB_CLOUD';
 
@@ -489,4 +504,8 @@ export interface PosRepository {
   // Estado local del equipo (borrador de carrito / F8 en disco o IndexedDB)
   getLocalState?<T>(key: string): Promise<T | null>;
   saveLocalState?<T>(key: string, value: T | null): Promise<void>;
+
+  // Herramientas temporales de desarrollo (solo base de datos local)
+  seedDemoData?(): Promise<DemoDataSeedResult>;
+  clearDemoData?(): Promise<DemoDataClearResult>;
 }

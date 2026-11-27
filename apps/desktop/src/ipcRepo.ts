@@ -1,7 +1,10 @@
 import {
+  AppError,
   buildLabelsHtml,
   toAppError,
   unwrapIpcEnvelope,
+  type DemoDataClearResult,
+  type DemoDataSeedResult,
   type EtiquetaPrintItem,
   type IpcResultEnvelope,
   type PosRepository,
@@ -15,7 +18,15 @@ type EnvelopeBridge<T> = {
 };
 
 type ElectronPosBridge = EnvelopeBridge<
-  Omit<PosRepository, 'imprimirEtiquetas' | 'imprimirHtml' | 'getLocalState' | 'saveLocalState'>
+  Omit<
+    PosRepository,
+    | 'imprimirEtiquetas'
+    | 'imprimirHtml'
+    | 'getLocalState'
+    | 'saveLocalState'
+    | 'seedDemoData'
+    | 'clearDemoData'
+  >
 > & {
   imprimirEtiquetas: (
     items: EtiquetaPrintItem[],
@@ -24,6 +35,8 @@ type ElectronPosBridge = EnvelopeBridge<
   imprimirHtml?: (html: string) => Promise<IpcResultEnvelope<void>>;
   getLocalState?: <T = unknown>(key: string) => Promise<IpcResultEnvelope<T | null>>;
   saveLocalState?: (key: string, value: unknown) => Promise<IpcResultEnvelope<void>>;
+  seedDemoData?: () => Promise<IpcResultEnvelope<DemoDataSeedResult>>;
+  clearDemoData?: () => Promise<IpcResultEnvelope<DemoDataClearResult>>;
 };
 
 declare global {
@@ -119,5 +132,21 @@ export function createDesktopRepository(): PosRepository {
       api.saveLocalState
         ? callIpcWithEnvelope(() => api.saveLocalState!(key, value))
         : Promise.resolve(),
+    seedDemoData: () =>
+      api.seedDemoData
+        ? callIpcWithEnvelope(() => api.seedDemoData!())
+        : Promise.reject(
+            new AppError('ERR_GENERIC_000', {
+              message: 'No pudimos conectar con el módulo local de datos demo.',
+            })
+          ),
+    clearDemoData: () =>
+      api.clearDemoData
+        ? callIpcWithEnvelope(() => api.clearDemoData!())
+        : Promise.reject(
+            new AppError('ERR_GENERIC_000', {
+              message: 'No pudimos conectar con el módulo local de datos demo.',
+            })
+          ),
   };
 }

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import {
+  AppError,
   createSupabasePosClient,
   toAppError,
   toIpcFailureEnvelope,
@@ -253,6 +254,22 @@ function registerIpcHandlers(): void {
   handlePos('pos:saveLocalState', (key: string, value: unknown) =>
     store.saveLocalState(key, value)
   );
+  handlePos('pos:seedDemoData', () => {
+    if (app.isPackaged) {
+      throw new AppError('ERR_GENERIC_000', {
+        message: 'Herramienta demo disponible solo en modo desarrollo.',
+      });
+    }
+    return store.seedDemoData();
+  });
+  handlePos('pos:clearDemoData', () => {
+    if (app.isPackaged) {
+      throw new AppError('ERR_GENERIC_000', {
+        message: 'Herramienta demo disponible solo en modo desarrollo.',
+      });
+    }
+    return store.clearDemoData();
+  });
 }
 
 app.whenReady().then(() => {

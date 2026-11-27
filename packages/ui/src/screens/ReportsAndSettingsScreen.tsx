@@ -22,6 +22,7 @@ import {
   type TiendaConfig,
   type Usuario,
 } from '@yazlin/shared';
+import { DevDemoToolsSection } from '../components/DevDemoToolsSection';
 import { buildToastPayload, UiToastBanner, type UiToastState } from '../components/ErrorNotice';
 import { HelpTooltip } from '../components/HelpTooltip';
 import { UserManagementPanel } from '../components/UserManagementPanel';
@@ -659,6 +660,19 @@ export function ReportsAndSettingsScreen({
             </div>
           </form>
         </div>
+      )}
+
+      {import.meta.env.DEV && (
+        <DevDemoToolsSection
+          repo={repo}
+          onCompleted={(msg) => {
+            showToast('ok', msg);
+            if (canSeeReports) {
+              loadReports().catch(console.error);
+            }
+          }}
+          onError={(err) => showToast('err', err)}
+        />
       )}
 
       <UiToastBanner toast={toast} />

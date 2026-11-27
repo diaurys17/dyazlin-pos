@@ -3,6 +3,7 @@ export * from './context/PosDraftContext';
 export * from './components/AdminPinModal';
 export * from './components/BarcodePreview';
 export * from './components/BrandLogo';
+export * from './components/DevDemoToolsSection';
 export * from './components/DigitalInvoiceModal';
 export * from './components/ErrorNotice';
 export * from './components/HelpTooltip';

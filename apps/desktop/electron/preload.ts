@@ -73,4 +73,6 @@ contextBridge.exposeInMainWorld('electronPos', {
 
   getLocalState: (key: string) => invoke('pos:getLocalState', key),
   saveLocalState: (key: string, value: unknown) => invoke('pos:saveLocalState', key, value),
+  seedDemoData: () => invoke('pos:seedDemoData'),
+  clearDemoData: () => invoke('pos:clearDemoData'),
 });
