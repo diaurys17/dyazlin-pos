@@ -181,7 +181,7 @@ export function CashRegisterScreen({
               </p>
 
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                <div>
+                <div className="flex flex-col justify-between">
                   <label className="mb-1 block text-[11px] font-bold">Efectivo Contado</label>
                   <input
                     required
@@ -193,8 +193,8 @@ export function CashRegisterScreen({
                     className="boutique-input w-full rounded-xl px-3 py-2 text-xs font-bold"
                   />
                 </div>
-                <div>
-                  <label className="mb-1 flex items-center gap-1 text-[11px] font-bold">
+                <div className="flex flex-col justify-between">
+                  <label className="mb-1 flex items-center gap-1.5 text-[11px] font-bold">
                     Vouchers Tarjeta
                     <HelpTooltip {...HELP_TEXTS.cashRegister.cardVouchers} />
                   </label>
@@ -208,8 +208,8 @@ export function CashRegisterScreen({
                     className="boutique-input w-full rounded-xl px-3 py-2 text-xs font-bold"
                   />
                 </div>
-                <div>
-                  <label className="mb-1 flex items-center gap-1 text-[11px] font-bold">
+                <div className="flex flex-col justify-between">
+                  <label className="mb-1 flex items-center gap-1.5 text-[11px] font-bold">
                     Transferencias
                     <HelpTooltip {...HELP_TEXTS.cashRegister.transfers} />
                   </label>
@@ -226,13 +226,13 @@ export function CashRegisterScreen({
               </div>
 
               {isAdmin && previewVariance && (
-                <div className="boutique-muted rounded-xl p-3 text-xs">
+                <div className="boutique-muted space-y-1 rounded-xl p-3 text-xs">
                   <div className="flex justify-between">
                     <span>Esperado total (con fondo):</span>
                     <b>{formatRD(previewVariance.total_esperado)}</b>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="inline-flex items-center gap-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5">
                       Diferencia actual:
                       <HelpTooltip {...HELP_TEXTS.cashRegister.variance} />
                     </span>

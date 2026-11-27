@@ -366,11 +366,11 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
                       )}
 
                       {!ped.venta_id && (
-                        <div className="inline-flex items-center gap-1">
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleConfirmarPagoYFacturar(ped, 'TRANSFERENCIA')}
-                            className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
+                            className="relative z-1 flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" /> Facturar
                           </button>
@@ -389,11 +389,11 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
                       )}
 
                       {!ped.venta_id && (
-                        <div className="inline-flex items-center gap-1">
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => handleCancelar(ped)}
-                            className="flex items-center gap-1 rounded-lg bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-bold text-rose-700"
+                            className="relative z-1 flex items-center gap-1 rounded-lg bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-bold text-rose-700"
                           >
                             <XCircle className="h-3.5 w-3.5" /> Liberar
                           </button>

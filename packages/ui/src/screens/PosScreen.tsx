@@ -769,12 +769,12 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
           <div className="flex items-center gap-1.5">
             {cart.length > 0 && (
               <>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={handleHoldCurrentTicket}
                     title="Poner venta en espera (F8)"
-                    className="boutique-muted flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold hover:border-[#C5A059]"
+                    className="boutique-muted relative z-1 flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold hover:border-[#C5A059]"
                   >
                     <PauseCircle className="h-3.5 w-3.5 text-[#C5A059]" /> Esperar (F8)
                   </button>
@@ -784,7 +784,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
                   type="button"
                   onClick={handleClearCart}
                   title="Vaciar prendas del carrito (F9)"
-                  className="rounded-lg bg-rose-500/10 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-500/20"
+                  className="relative z-1 rounded-lg bg-rose-500/10 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-500/20"
                 >
                   Limpiar (F9)
                 </button>
@@ -971,21 +971,38 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
                 { id: 'MIXTO', label: 'Mixto', icon: Plus },
                 { id: 'VALE', label: 'Vale', icon: Tag },
               ] as const
-            ).map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setMetodoPago(id)}
-                className={`flex flex-col items-center gap-0.5 rounded-xl border py-2 text-[10px] font-bold transition ${
-                  metodoPago === id
-                    ? 'bg-gold-soft border-[#C5A059] shadow-xs'
-                    : 'boutique-card text-boutique-secondary hover:border-[#C5A059]/50'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {label}
-              </button>
-            ))}
+            ).map(({ id, label, icon: Icon }) => {
+              const btn = (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setMetodoPago(id)}
+                  className={`relative z-1 flex w-full flex-col items-center justify-center gap-0.5 rounded-xl border py-2 text-[10px] font-bold transition ${
+                    metodoPago === id
+                      ? 'bg-gold-soft border-[#C5A059] shadow-xs'
+                      : 'boutique-card text-boutique-secondary hover:border-[#C5A059]/50'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </button>
+              );
+              if (id === 'VALE') {
+                return (
+                  <div key={id} className="relative flex">
+                    {btn}
+                    <span className="absolute -right-1 -top-2 z-10 inline-flex">
+                      <HelpTooltip
+                        {...HELP_TEXTS.pos.valePayment}
+                        compact
+                        className="shadow-xs"
+                      />
+                    </span>
+                  </div>
+                );
+              }
+              return btn;
+            })}
           </div>
 
           {metodoPago === 'EFECTIVO' && (
@@ -1048,7 +1065,13 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
           )}
 
           {metodoPago === 'VALE' && (
-            <div className="space-y-1">
+            <div className="boutique-card space-y-1.5 rounded-xl p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-boutique-secondary text-[11px] font-bold">
+                  Vale por devolución (saldo a favor)
+                </span>
+                <HelpTooltip {...HELP_TEXTS.pos.valePayment} />
+              </div>
               <div className="flex gap-1.5">
                 <input
                   type="text"
@@ -1060,7 +1083,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
                 <button
                   type="button"
                   onClick={handleSearchVale}
-                  className="rounded-lg bg-[#1F1E1C] px-3 py-1.5 text-xs font-bold text-[#FAF8F5]"
+                  className="relative z-1 rounded-lg bg-[#1F1E1C] px-3 py-1.5 text-xs font-bold text-[#FAF8F5] ring-1 ring-[#C5A059]/60 hover:opacity-90"
                 >
                   Validar
                 </button>

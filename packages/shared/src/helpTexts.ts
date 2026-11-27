@@ -16,8 +16,8 @@ export const HELP_TEXTS = {
     searchPlaceholder: 'Escanea etiqueta o busca ej. Blusa M Negro (F2)...',
     searchHelper: 'Escanea la etiqueta con el lector o escribe nombre, talla o color y presiona Enter (Atajo: F2).',
     holdTicket: {
-      title: 'Venta en Espera',
-      text: 'Pausa esta venta sin perder las prendas si la clienta quiere seguir viendo ropa mientras cobras a otra persona.',
+      title: 'Venta en Espera (F8)',
+      text: 'Pausa esta venta (F8) sin perder las prendas si la clienta quiere seguir viendo ropa mientras cobras a otra persona. Retómala luego en "En Espera".',
     },
     priceTier: {
       title: 'Tarifa Detalle / Mayor',
@@ -30,10 +30,15 @@ export const HELP_TEXTS = {
     },
     paymentMethods: {
       title: 'Mixto y Vales',
-      text: 'Usa Mixto cuando la clienta paga combinando efectivo, tarjeta o transferencia. Usa Vale para canjear notas de crédito de cambios.',
+      text: 'Usa Mixto cuando la clienta paga combinando efectivo, tarjeta o transferencia. Usa Vale solo para canjear saldo a favor de una devolución (no es cupón de descuento).',
+    },
+    valePayment: {
+      title: 'Pago con Vale (Saldo a Favor)',
+      text: 'Canjea un saldo a favor emitido por una devolución o cambio anterior en Cambios / Vales. No es un cupón ni código de descuento.',
     },
     cashHelper: 'Si paga exacto, puedes dejar el campo vacío y pulsar Cobrar.',
-    valeHelper: 'Ingresa el código generado en Cambios / Vales y toca Validar.',
+    valeHelper:
+      'Saldo a favor por devolución (no cupón de descuento). Escribe el código generado en Cambios / Vales y toca Validar.',
   },
   tiktok: {
     whatsappHelper: '10 dígitos sin guiones para enviarle factura.',
@@ -45,7 +50,7 @@ export const HELP_TEXTS = {
     },
     releaseOrder: {
       title: 'Liberar Apartado',
-      text: 'Cancela este pedido y devuelve las prendas reservadas al inventario disponible para vender en tienda.',
+      text: 'Cancela el apartado de este pedido y devuelve las prendas reservadas al stock disponible para vender en tienda.',
     },
     paymentStatus: {
       title: 'Estado del Pago',
@@ -83,8 +88,8 @@ export const HELP_TEXTS = {
   returns: {
     ticketHelper: 'Encuéntralo en la parte superior del recibo o en la pestaña Cuadre → Tickets Recientes.',
     modeSelector: {
-      title: 'Vale vs Cambio Directo',
-      text: 'Vale crea un código con saldo a favor para usar luego en Caja. Cambio directo devuelve esta prenda al stock para entregar otra talla o color de inmediato.',
+      title: 'Generar Vale vs Devolver al Inventario',
+      text: 'En ambas opciones la prenda regresa al inventario. "Generar Vale" además crea un saldo a favor en RD$ para canjear luego en Caja; "Cambio directo" solo devuelve la prenda al stock sin crear saldo (ideal si entregas otra talla o color al instante).',
     },
     voucherCard: {
       title: 'Cómo canjear el vale',
@@ -99,7 +104,7 @@ export const HELP_TEXTS = {
     openingHelper: 'Escribe 0 si la gaveta inicia sin sencillo.',
     cardVouchers: {
       title: 'Vouchers de Tarjeta',
-      text: 'Suma los totales de todos los recibos del verifone/tarjeta cobrados durante este turno.',
+      text: 'Suma los totales de todos los recibos (vouchers) del verifone/tarjeta cobrados durante este turno antes de cerrar caja.',
     },
     transfers: {
       title: 'Transferencias',
@@ -107,7 +112,7 @@ export const HELP_TEXTS = {
     },
     variance: {
       title: 'Cálculo del Cuadre',
-      text: 'Compara el dinero inicial más las ventas del turno contra lo que acabas de contar.',
+      text: 'Compara lo que contaste contra lo esperado (fondo inicial + ventas del turno). Negativo indica faltante, positivo sobrante y RD$ 0.00 cuadre exacto.',
     },
     recentTickets: {
       title: 'Reimprimir o Anular',

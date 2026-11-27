@@ -103,7 +103,7 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
           Cambios de Talla y Vales Boutique
         </h1>
         <p className="text-boutique-secondary text-xs">
-          Regresa la prenda al inventario y emite una nota de crédito para usar en caja.
+          Devuelve la prenda al inventario para un cambio directo o genera un vale con saldo a favor para usar en caja.
         </p>
       </div>
 
@@ -195,8 +195,12 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
                 onChange={(e) => setTipo(e.target.value as 'SALDO_A_FAVOR' | 'CAMBIO_PRENDA')}
                 className="boutique-input w-full rounded-xl px-3 py-2 text-xs font-semibold"
               >
-                <option value="SALDO_A_FAVOR">Generar Vale con Saldo a Favor (canjeable en caja)</option>
-                <option value="CAMBIO_PRENDA">Cambio directo de prenda / talla (sin vale)</option>
+                <option value="SALDO_A_FAVOR">
+                  Generar Vale con Saldo a Favor (devuelve al stock + crea saldo para Caja)
+                </option>
+                <option value="CAMBIO_PRENDA">
+                  Solo devolver prenda al inventario / cambio directo (sin saldo)
+                </option>
               </select>
             </div>
           </div>
@@ -215,7 +219,11 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
             disabled={busy || venta.estado === 'ANULADA'}
             className="btn-gold w-full rounded-xl py-3 text-xs font-black disabled:opacity-50"
           >
-            {busy ? 'Procesando...' : 'Autorizar Devolución y Devolver Prenda al Stock'}
+            {busy
+              ? 'Procesando...'
+              : tipo === 'SALDO_A_FAVOR'
+                ? 'Autorizar Devolución, Reingresar Prenda y Generar Vale'
+                : 'Autorizar Cambio y Devolver Prenda al Inventario'}
           </button>
         </form>
       )}
@@ -224,19 +232,37 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
         <div className="bg-gold-soft rounded-2xl border-2 border-[#C5A059] p-5 text-center">
           <Ticket className="mx-auto mb-2 h-8 w-8 text-[#C5A059]" />
           <div className="flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-widest">
-            Vale Boutique Generado
+            {valeGenerado.tipo === 'SALDO_A_FAVOR'
+              ? 'Vale Boutique Generado'
+              : 'Cambio Directo Registrado'}
             <HelpTooltip
-              title={HELP_TEXTS.returns.voucherCard.title}
-              text={HELP_TEXTS.returns.voucherCard.text}
+              title={
+                valeGenerado.tipo === 'SALDO_A_FAVOR'
+                  ? HELP_TEXTS.returns.voucherCard.title
+                  : HELP_TEXTS.returns.modeSelector.title
+              }
+              text={
+                valeGenerado.tipo === 'SALDO_A_FAVOR'
+                  ? HELP_TEXTS.returns.voucherCard.text
+                  : HELP_TEXTS.returns.modeSelector.text
+              }
             />
           </div>
           <div className="mt-1 font-mono text-2xl font-black">{valeGenerado.codigo_vale}</div>
-          <div className="mt-1 text-sm font-bold text-[#A68139]">
-            Saldo disponible: {formatRD(valeGenerado.saldo_disponible)}
-          </div>
-          <p className="text-boutique-secondary mt-2 text-xs">
-            La clienta puede canjear este código en Caja usando el método de pago &quot;Vale&quot;.
-          </p>
+          {valeGenerado.tipo === 'SALDO_A_FAVOR' ? (
+            <>
+              <div className="mt-1 text-sm font-bold text-[#A68139]">
+                Saldo disponible: {formatRD(valeGenerado.saldo_disponible)}
+              </div>
+              <p className="text-boutique-secondary mt-2 text-xs">
+                La clienta puede canjear este código en Caja usando el método de pago &quot;Vale&quot;.
+              </p>
+            </>
+          ) : (
+            <p className="text-boutique-secondary mt-2 text-xs">
+              La prenda regresó al stock disponible. No se generó saldo a favor para caja.
+            </p>
+          )}
         </div>
       )}
 
