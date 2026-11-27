@@ -12,8 +12,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  AppError,
   formatDateDO,
   formatRD,
+  HELP_TEXTS,
   type CartItemInput,
   type EstadoEnvioPedido,
   type EstadoPagoPedido,
@@ -27,6 +29,7 @@ import {
   type Usuario,
 } from '@yazlin/shared';
 import { DigitalInvoiceModal } from '../components/DigitalInvoiceModal';
+import { buildToastPayload, UiToastBanner, type UiToastState } from '../components/ErrorNotice';
 import { HelpTooltip } from '../components/HelpTooltip';
 
 interface TiktokOrdersScreenProps {
@@ -61,11 +64,11 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
   const [searchProd, setSearchProd] = useState('');
   const [selectedItems, setSelectedItems] = useState<CartItemInput[]>([]);
 
-  const [toast, setToast] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const [toast, setToast] = useState<UiToastState>(null);
   const [busy, setBusy] = useState(false);
 
-  const showToast = (type: 'ok' | 'err', msg: string) => {
-    setToast({ type, msg });
+  const showToast = (type: 'ok' | 'err', payload: unknown) => {
+    setToast(buildToastPayload(type, payload));
     setTimeout(() => setToast(null), 4000);
   };
 
@@ -103,10 +106,7 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
   const handleCreatePedido = async (e: FormEvent) => {
     e.preventDefault();
     if (!clienteNombre.trim() || selectedItems.length === 0) {
-      showToast(
-        'err',
-        'Falta información: escribe el nombre de la clienta y selecciona al menos una prenda abajo.'
-      );
+      showToast('err', new AppError('ERR_TICKET_006'));
       return;
     }
 
@@ -143,7 +143,7 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
       await loadData();
       showToast('ok', 'Pedido creado y prendas reservadas en inventario.');
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Error creando pedido');
+      showToast('err', err);
     } finally {
       setBusy(false);
     }
@@ -155,7 +155,7 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
       await loadData();
       showToast('ok', `Pedido ${pedido.numero_pedido} movido a ${nuevoEstado}`);
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Error actualizando pedido');
+      showToast('err', err);
     }
   };
 
@@ -171,7 +171,7 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
       await loadData();
       showToast('ok', `Pedido ${pedido.numero_pedido} facturado y descontado del stock.`);
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Error al facturar pedido');
+      showToast('err', err);
     }
   };
 
@@ -181,7 +181,7 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
       await loadData();
       showToast('ok', `Pedido ${pedido.numero_pedido} cancelado. Stock liberado.`);
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Error al cancelar pedido');
+      showToast('err', err);
     }
   };
 
@@ -374,10 +374,7 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" /> Facturar
                           </button>
-                          <HelpTooltip
-                            title="Facturar Pedido"
-                            text="Confirma el cobro final del pedido, genera el ticket y descuenta definitivamente las prendas del inventario."
-                          />
+                          <HelpTooltip {...HELP_TEXTS.tiktok.invoiceOrder} />
                         </div>
                       )}
 
@@ -400,10 +397,7 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
                           >
                             <XCircle className="h-3.5 w-3.5" /> Liberar
                           </button>
-                          <HelpTooltip
-                            title="Liberar Apartado"
-                            text="Cancela este pedido y devuelve las prendas reservadas al inventario disponible para vender en tienda."
-                          />
+                          <HelpTooltip {...HELP_TEXTS.tiktok.releaseOrder} />
                         </div>
                       )}
                     </>
@@ -464,7 +458,7 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
                     className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
                   />
                   <p className="text-boutique-secondary mt-0.5 text-[10px]">
-                    10 dígitos sin guiones para enviarle factura.
+                    {HELP_TEXTS.tiktok.whatsappHelper}
                   </p>
                 </div>
               </div>
@@ -473,13 +467,13 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
                 <input
                   value={ciudad}
                   onChange={(e) => setCiudad(e.target.value)}
-                  placeholder="Ciudad / Provincia (ej. Santo Domingo)"
+                  placeholder={HELP_TEXTS.tiktok.cityPlaceholder}
                   className="boutique-input rounded-xl px-3 py-2 text-xs"
                 />
                 <input
                   value={direccion}
                   onChange={(e) => setDireccion(e.target.value)}
-                  placeholder="Dirección exacta o Sucursal paquetería"
+                  placeholder={HELP_TEXTS.tiktok.addressPlaceholder}
                   className="boutique-input rounded-xl px-3 py-2 text-xs"
                 />
               </div>
@@ -587,10 +581,7 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
                     <option value="ABONADO">Abonó una parte (Layaway)</option>
                     <option value="PAGADO">Pagado Completo</option>
                   </select>
-                  <HelpTooltip
-                    title="Estado del Pago"
-                    text="Pendiente: solo separa la prenda. Abonado: registra un adelanto parcial. Pagado: la clienta ya pagó el total."
-                  />
+                  <HelpTooltip {...HELP_TEXTS.tiktok.paymentStatus} />
                 </div>
 
                 {estadoPago === 'ABONADO' && (
@@ -645,15 +636,7 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
         onClose={() => setDigitalInvoicePedido(null)}
       />
 
-      {toast && (
-        <div
-          className={`fixed bottom-5 right-5 z-50 rounded-xl px-4 py-3 text-xs font-bold text-white shadow-xl ${
-            toast.type === 'ok' ? 'bg-emerald-700' : 'bg-rose-700'
-          }`}
-        >
-          {toast.msg}
-        </div>
-      )}
+      <UiToastBanner toast={toast} />
     </div>
   );
 }

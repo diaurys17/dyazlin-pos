@@ -1,3 +1,4 @@
+import { AppError, toAppError } from './errors';
 import type {
   AccionPermiso,
   CartItemInput,
@@ -191,17 +192,23 @@ export function prepareUsuarioSave(
 ): Usuario {
   const nombre = input.nombre.trim();
   if (nombre.length < 2) {
-    throw new Error('El nombre completo debe tener al menos 2 caracteres.');
+    throw new AppError('ERR_USER_003', {
+      message: 'El nombre completo debe tener al menos 2 caracteres.',
+    });
   }
 
   const username = normalizeUsername(input.username);
   if (username.length < 3 || username.length > 24) {
-    throw new Error('El usuario debe tener entre 3 y 24 caracteres (letras minúsculas, números, punto o guion).');
+    throw new AppError('ERR_USER_003', {
+      message: 'El usuario debe tener entre 3 y 24 caracteres (letras minúsculas, números, punto o guion).',
+    });
   }
 
   const existing = input.id ? allUsers.find((u) => u.id === input.id) : undefined;
   if (input.id && !existing) {
-    throw new Error('El usuario que intentas modificar ya no existe.');
+    throw new AppError('ERR_USER_003', {
+      message: 'El usuario que intentas modificar ya no existe.',
+    });
   }
 
   const targetId = existing?.id ?? generateId();
@@ -209,19 +216,25 @@ export function prepareUsuarioSave(
     (u) => u.username.trim().toLowerCase() === username && u.id !== targetId
   );
   if (duplicate) {
-    throw new Error(`El usuario "@${username}" ya está asignado a ${duplicate.nombre}.`);
+    throw new AppError('ERR_USER_004', {
+      message: `El usuario "@${username}" ya está asignado a ${duplicate.nombre}.`,
+    });
   }
 
   const rawPin = (input.pin_caja ?? '').trim();
   let finalPin = existing?.pin_caja ?? '';
   if (!existing) {
     if (!isValidPin(rawPin)) {
-      throw new Error('El PIN de acceso debe tener entre 4 y 6 dígitos numéricos.');
+      throw new AppError('ERR_USER_005', {
+        message: 'El PIN de acceso debe tener entre 4 y 6 dígitos numéricos.',
+      });
     }
     finalPin = rawPin;
   } else if (rawPin.length > 0) {
     if (!isValidPin(rawPin)) {
-      throw new Error('El nuevo PIN debe tener entre 4 y 6 dígitos numéricos.');
+      throw new AppError('ERR_USER_005', {
+        message: 'El nuevo PIN debe tener entre 4 y 6 dígitos numéricos.',
+      });
     }
     finalPin = rawPin;
   }
@@ -231,10 +244,14 @@ export function prepareUsuarioSave(
 
   if (esProtegido) {
     if (input.rol !== 'ADMIN') {
-      throw new Error('El Administrador principal está protegido y debe conservar el rol Administrador.');
+      throw new AppError('ERR_USER_006', {
+        message: 'El Administrador principal está protegido y debe conservar el rol Administrador.',
+      });
     }
     if (!activo) {
-      throw new Error('El Administrador principal está protegido y no se puede suspender.');
+      throw new AppError('ERR_USER_006', {
+        message: 'El Administrador principal está protegido y no se puede suspender.',
+      });
     }
   }
 
@@ -243,7 +260,9 @@ export function prepareUsuarioSave(
       (u) => u.id !== existing.id && u.rol === 'ADMIN' && u.activo
     );
     if (!hasOtherActiveAdmin) {
-      throw new Error('Debe permanecer al menos un Administrador activo en el sistema.');
+      throw new AppError('ERR_USER_007', {
+        message: 'Debe permanecer al menos un Administrador activo en el sistema.',
+      });
     }
   }
 
@@ -279,20 +298,28 @@ export function assertCanDeleteUsuario(
   allUsers: Usuario[]
 ): Usuario {
   if (!target) {
-    throw new Error('El usuario no existe o ya fue eliminado.');
+    throw new AppError('ERR_USER_003', {
+      message: 'El usuario no existe o ya fue eliminado.',
+    });
   }
   if (target.id === actorId) {
-    throw new Error('No puedes eliminar ni dar de baja tu propio usuario mientras tienes sesión abierta.');
+    throw new AppError('ERR_USER_007', {
+      message: 'No puedes eliminar ni dar de baja tu propio usuario mientras tienes sesión abierta.',
+    });
   }
   if (target.es_protegido) {
-    throw new Error('El Administrador principal no se puede eliminar, solo modificar.');
+    throw new AppError('ERR_USER_006', {
+      message: 'El Administrador principal no se puede eliminar, solo modificar.',
+    });
   }
   if (target.rol === 'ADMIN' && target.activo) {
     const hasOtherActiveAdmin = allUsers.some(
       (u) => u.id !== target.id && u.rol === 'ADMIN' && u.activo
     );
     if (!hasOtherActiveAdmin) {
-      throw new Error('No se puede eliminar al único Administrador activo del sistema.');
+      throw new AppError('ERR_USER_007', {
+        message: 'No se puede eliminar al único Administrador activo del sistema.',
+      });
     }
   }
   return target;
@@ -305,35 +332,16 @@ export function normalizeMultilineText(raw: string | null | undefined): string {
     .replace(/\\n/g, '\n');
 }
 
+/**
+ * Capa de compatibilidad que delega en el catálogo AppError sin exponer errores crudos.
+ */
 export function humanizePosError(
   err: unknown,
-  fallback = 'Ocurrió un problema inesperado. Intenta de nuevo.'
+  fallback = 'Ocurrió un inconveniente inesperado al completar la operación.'
 ): string {
-  const raw =
-    err instanceof Error
-      ? err.message
-      : typeof err === 'object' && err !== null && 'message' in err
-        ? String((err as { message?: unknown }).message ?? '')
-        : String(err ?? '');
-  const msg = raw.trim();
-  if (!msg) return fallback;
-
-  if (/failed to fetch|networkerror|err_internet_disconnected|network request failed/i.test(msg)) {
-    return 'No hay conexión con la nube en este momento. Verifica tu internet e intenta nuevamente.';
-  }
-  if (/productos_codigo_barras_key|codigo_barras.*unique/i.test(msg)) {
-    return 'Ese código de barras ya pertenece a otra prenda. Cambia el código o déjalo vacío para generar uno automático.';
-  }
-  if (/categorias_nombre_key|categorias.*unique/i.test(msg)) {
-    return 'Ya existe una categoría con ese nombre. Elige uno distinto.';
-  }
-  if (/usuarios_username_key/i.test(msg)) {
-    return 'Ese nombre de usuario ya está ocupado. Elige otro identificador.';
-  }
-  if (/violates foreign key constraint/i.test(msg)) {
-    return 'No se pudo completar porque otro registro todavía depende de este elemento.';
-  }
-  return msg;
+  if (err === null || err === undefined) return fallback;
+  if (typeof err === 'string' && !err.trim()) return fallback;
+  return toAppError(err).message;
 }
 
 export function roundMoney(value: number): number {

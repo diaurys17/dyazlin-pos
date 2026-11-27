@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { BrowserWindow } from 'electron';
 import {
+  AppError,
   buildEscPosCashClose,
   buildEscPosReceipt,
   buildEscPosShippingLabel,
@@ -52,7 +53,12 @@ export class HardwarePrinterService {
         });
       });
       client.setTimeout(4000, () => {
-        client.destroy(new Error(`Tiempo agotado conectando a impresora ${ip}:${port}`));
+        client.destroy(
+          new AppError('ERR_PRINT_001', {
+            message: `La impresora de red (${ip}:${port}) no respondió a tiempo.`,
+            technical: `TCP timeout connecting to ${ip}:${port}`,
+          })
+        );
       });
       client.on('error', reject);
     });
@@ -64,7 +70,9 @@ export class HardwarePrinterService {
    */
   private async sendRawWindowsSpooler(printerName: string, bytes: Uint8Array): Promise<void> {
     if (!printerName) {
-      throw new Error('No hay impresora seleccionada en Configuración.');
+      throw new AppError('ERR_PRINT_001', {
+        message: 'No hay impresora seleccionada en Ajustes.',
+      });
     }
     const tempFile = join(tmpdir(), `yazlin-raw-${Date.now()}.bin`);
     writeFileSync(tempFile, Buffer.from(bytes));

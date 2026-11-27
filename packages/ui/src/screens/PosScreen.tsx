@@ -20,10 +20,12 @@ import {
   X,
 } from 'lucide-react';
 import {
+  AppError,
   calculateCartTotals,
   calculateCashChange,
   canPerformAction,
   formatRD,
+  HELP_TEXTS,
   type CartItemInput,
   type Categoria,
   type Cliente,
@@ -39,6 +41,7 @@ import {
 } from '@yazlin/shared';
 import { AdminPinModal } from '../components/AdminPinModal';
 import { DigitalInvoiceModal } from '../components/DigitalInvoiceModal';
+import { buildToastPayload, UiToastBanner, type UiToastState } from '../components/ErrorNotice';
 import { HelpTooltip } from '../components/HelpTooltip';
 import { usePosDraft } from '../context/PosDraftContext';
 
@@ -99,13 +102,13 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
   });
   const [lastSale, setLastSale] = useState<Venta | null>(null);
   const [digitalInvoiceSale, setDigitalInvoiceSale] = useState<Venta | null>(null);
-  const [toast, setToast] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const [toast, setToast] = useState<UiToastState>(null);
   const [busy, setBusy] = useState(false);
 
   const scanInputRef = useRef<HTMLInputElement | null>(null);
 
-  const showToast = (type: 'ok' | 'err', msg: string) => {
-    setToast({ type, msg });
+  const showToast = (type: 'ok' | 'err', msgOrErr: unknown) => {
+    setToast(buildToastPayload(type, msgOrErr));
     setTimeout(() => setToast(null), 4000);
   };
 
@@ -151,7 +154,10 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
     if (prod.stock_disponible <= 0) {
       showToast(
         'err',
-        `"${prod.nombre}" no tiene unidades disponibles. Revisa si están apartadas en TikTok.`
+        new AppError('ERR_STOCK_001', {
+          message: `"${prod.nombre}" no tiene unidades disponibles.`,
+          hint: 'Revisa en TikTok & Envíos si están apartadas o actualiza el inventario.',
+        })
       );
       return;
     }
@@ -162,7 +168,10 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
         if (currentQty + 1 > prod.stock_disponible) {
           showToast(
             'err',
-            `Solo quedan ${prod.stock_disponible} unidad(es) disponibles de "${prod.nombre}".`
+            new AppError('ERR_STOCK_001', {
+              message: `Solo quedan ${prod.stock_disponible} unidad(es) disponibles de "${prod.nombre}".`,
+              hint: 'Baja la cantidad en el carrito o confirma el stock real en Ropa & Matriz.',
+            })
           );
           return prev;
         }
@@ -195,7 +204,10 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
     if (filteredProducts.length === 0) {
       showToast(
         'err',
-        `No encontramos ninguna prenda con "${raw}". Verifica el código o regístrala primero en Ropa & Matriz.`
+        new AppError('ERR_STOCK_005', {
+          message: `No encontramos ninguna prenda con "${raw}".`,
+          hint: 'Verifica el código de barras o regístrala primero en Ropa & Matriz.',
+        })
       );
       return;
     }
@@ -278,16 +290,19 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
 
   const handleSearchVale = async () => {
     if (!codigoVale.trim()) {
-      showToast('err', 'Escribe el código del vale (ej. VALE-ABC123) antes de validar.');
+      showToast(
+        'err',
+        new AppError('ERR_VALE_002', {
+          message: 'Escribe el código del vale antes de validar.',
+          hint: 'Ingresa el código impreso en el ticket de cambio (ej. VALE-7K9M2A).',
+        })
+      );
       return;
     }
     const vale = await repo.buscarVale(codigoVale.trim());
     if (!vale) {
       setValeSaldoEncontrado(null);
-      showToast(
-        'err',
-        'No encontramos un vale activo con ese código o su saldo ya se usó completo.'
-      );
+      showToast('err', new AppError('ERR_VALE_001'));
       return;
     }
     setValeSaldoEncontrado(vale.saldo_disponible);
@@ -302,7 +317,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
       onTurnoChanged(turno);
       showToast('ok', 'Turno de caja abierto.');
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Error abriendo turno');
+      showToast('err', err);
     } finally {
       setBusy(false);
     }
@@ -311,7 +326,13 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
   const executeCheckout = async (discountAuthorized = false) => {
     if (cart.length === 0) return;
     if (config.cuadre_caja_obligatorio && !turnoActivo) {
-      showToast('err', 'Debes abrir turno de caja antes de facturar.');
+      showToast(
+        'err',
+        new AppError('ERR_CAJA_001', {
+          message: 'Debes abrir turno de caja antes de facturar.',
+          hint: 'Ingresa el fondo inicial de gaveta y pulsa Abrir Caja.',
+        })
+      );
       return;
     }
 
@@ -328,7 +349,9 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
     if (metodoPago === 'EFECTIVO' && efectivoRecibido && efectivoInputNum < summary.total) {
       showToast(
         'err',
-        `El efectivo recibido es menor al total. Faltan ${formatRD(summary.total - efectivoInputNum)}.`
+        new AppError('ERR_CAJA_002', {
+          message: `El efectivo recibido es menor al total. Faltan ${formatRD(summary.total - efectivoInputNum)}.`,
+        })
       );
       return;
     }
@@ -337,14 +360,19 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
       if (valeSaldoEncontrado === null) {
         showToast(
           'err',
-          'Primero escribe el código del vale y toca "Validar" para comprobar su saldo.'
+          new AppError('ERR_VALE_002', {
+            message: 'Primero valida el vale antes de cobrar.',
+            hint: 'Escribe el código del vale y toca "Validar" para comprobar su saldo.',
+          })
         );
         return;
       }
       if (valeSaldoEncontrado < summary.total) {
         showToast(
           'err',
-          `Al vale solo le quedan ${formatRD(valeSaldoEncontrado)} y el total es ${formatRD(summary.total)}. Usa pago Mixto o agrega la diferencia.`
+          new AppError('ERR_VALE_002', {
+            message: `Al vale solo le quedan ${formatRD(valeSaldoEncontrado)} y el total es ${formatRD(summary.total)}.`,
+          })
         );
         return;
       }
@@ -377,7 +405,9 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
         const dif = summary.total - sumaMixto;
         showToast(
           'err',
-          `El pago mixto suma ${formatRD(sumaMixto)} y debe igualar ${formatRD(summary.total)} (${dif > 0 ? `faltan ${formatRD(dif)}` : `sobran ${formatRD(Math.abs(dif))}`}).`
+          new AppError('ERR_CAJA_003', {
+            message: `El pago mixto suma ${formatRD(sumaMixto)} y debe igualar ${formatRD(summary.total)} (${dif > 0 ? `faltan ${formatRD(dif)}` : `sobran ${formatRD(Math.abs(dif))}`}).`,
+          })
         );
         setBusy(false);
         return;
@@ -420,7 +450,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
       showToast('ok', `Venta ${venta.numero_ticket} completada (${formatRD(venta.total)})`);
       scanInputRef.current?.focus();
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Error al procesar venta');
+      showToast('err', err);
     } finally {
       setBusy(false);
     }
@@ -512,7 +542,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
                 autoFocus
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Escanea etiqueta o busca ej. Blusa M Negro (F2)..."
+                placeholder={HELP_TEXTS.pos.searchPlaceholder}
                 className="boutique-input w-full rounded-xl py-3 pl-10 pr-4 text-sm font-medium shadow-xs"
               />
             </div>
@@ -532,7 +562,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
               type="button"
               onClick={() => {
                 if (canPerformAction(user, 'ABRIR_GAVETA_MANUAL')) {
-                  repo.abrirGaveta().catch((e) => showToast('err', e.message));
+                  repo.abrirGaveta().catch((e) => showToast('err', e));
                 } else {
                   setAdminModal({ open: true, action: 'DRAWER' });
                 }
@@ -545,8 +575,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
             </button>
           </form>
           <p className="text-boutique-secondary px-1 text-[11px]">
-            Escanea la etiqueta con el lector o escribe nombre, talla o color y presiona Enter (Atajo:{' '}
-            <b>F2</b>).
+            {HELP_TEXTS.pos.searchHelper}
           </p>
         </div>
 
@@ -744,10 +773,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
                   >
                     <PauseCircle className="h-3.5 w-3.5 text-[#C5A059]" /> Esperar (F8)
                   </button>
-                  <HelpTooltip
-                    title="Venta en Espera"
-                    text="Pausa esta venta sin perder las prendas si la clienta quiere seguir viendo ropa mientras cobras a otra persona."
-                  />
+                  <HelpTooltip {...HELP_TEXTS.pos.holdTicket} />
                 </div>
                 <button
                   type="button"
@@ -843,10 +869,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
 
                     <div className="flex items-center gap-1">
                       {idx === 0 && (
-                        <HelpTooltip
-                          title="Tarifa Detalle / Mayor"
-                          text="Detalle es el precio normal. Mayor se aplica automáticamente al llevar el mínimo de piezas o cuando lo eliges aquí."
-                        />
+                        <HelpTooltip {...HELP_TEXTS.pos.priceTier} />
                       )}
                       {(['DETALLE', 'MAYOR'] as TipoPrecio[]).map((tier) => {
                         const active = (computed?.tipo_precio ?? item.tipo_precio) === tier;
@@ -921,8 +944,8 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
                 {descuentoModo === 'PCT' ? '%' : 'RD$'}
               </button>
               <HelpTooltip
-                title="Descuento en Caja"
-                text={`Rebaja directa en pesos (RD$) o porcentaje (%). Si pasa de ${config.descuento_max_cajera_pct}%, pedirá el PIN del Admin.`}
+                title={HELP_TEXTS.pos.discount.title}
+                text={HELP_TEXTS.pos.discount.textForCap(config.descuento_max_cajera_pct)}
               />
             </div>
           </div>
@@ -932,10 +955,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
             <span className="text-boutique-secondary text-[10px] font-bold uppercase tracking-wider">
               Método de pago
             </span>
-            <HelpTooltip
-              title="Mixto y Vales"
-              text="Usa Mixto cuando la clienta paga combinando efectivo, tarjeta o transferencia. Usa Vale para canjear notas de crédito de cambios."
-            />
+            <HelpTooltip {...HELP_TEXTS.pos.paymentMethods} />
           </div>
           <div className="grid grid-cols-5 gap-1">
             {(
@@ -981,7 +1001,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
                 <span className="font-black text-emerald-700">{formatRD(cambioCalculado)}</span>
               </div>
               <p className="text-boutique-secondary text-[10px]">
-                Si paga exacto, puedes dejar el campo vacío y pulsar Cobrar.
+                {HELP_TEXTS.pos.cashHelper}
               </p>
             </div>
           )}
@@ -1041,7 +1061,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
                 </button>
               </div>
               <p className="text-boutique-secondary text-[10px]">
-                Ingresa el código generado en Cambios / Vales y toca Validar.
+                {HELP_TEXTS.pos.valeHelper}
               </p>
             </div>
           )}
@@ -1115,15 +1135,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
         </div>
       )}
 
-      {toast && (
-        <div
-          className={`fixed bottom-5 right-5 z-50 rounded-xl px-4 py-3 text-xs font-bold text-white shadow-xl ${
-            toast.type === 'ok' ? 'bg-emerald-700' : 'bg-rose-700'
-          }`}
-        >
-          {toast.msg}
-        </div>
-      )}
+      <UiToastBanner toast={toast} />
 
       <DigitalInvoiceModal
         open={Boolean(digitalInvoiceSale)}
@@ -1152,7 +1164,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
           const action = adminModal.action;
           setAdminModal((prev) => ({ ...prev, open: false }));
           if (action === 'DRAWER') {
-            repo.abrirGaveta().catch((e) => showToast('err', e.message));
+            repo.abrirGaveta().catch((e) => showToast('err', e));
           } else {
             void executeCheckout(true);
           }

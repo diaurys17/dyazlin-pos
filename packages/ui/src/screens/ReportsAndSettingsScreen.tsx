@@ -13,6 +13,7 @@ import {
   canPerformAction,
   formatRD,
   getLocalDateInputValue,
+  HELP_TEXTS,
   localDateRangeToUtcIso,
   normalizeMultilineText,
   type PosRepository,
@@ -21,6 +22,7 @@ import {
   type TiendaConfig,
   type Usuario,
 } from '@yazlin/shared';
+import { buildToastPayload, UiToastBanner, type UiToastState } from '../components/ErrorNotice';
 import { HelpTooltip } from '../components/HelpTooltip';
 import { UserManagementPanel } from '../components/UserManagementPanel';
 
@@ -66,10 +68,10 @@ export function ReportsAndSettingsScreen({
 
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
   const [updateReady, setUpdateReady] = useState(false);
-  const [toast, setToast] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const [toast, setToast] = useState<UiToastState>(null);
 
-  const showToast = (type: 'ok' | 'err', msg: string) => {
-    setToast({ type, msg });
+  const showToast = (type: 'ok' | 'err', payload: unknown) => {
+    setToast(buildToastPayload(type, payload));
     setTimeout(() => setToast(null), 4500);
   };
 
@@ -108,7 +110,7 @@ export function ReportsAndSettingsScreen({
       onConfigUpdated(updated);
       showToast('ok', 'Configuración guardada.');
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Error guardando configuración');
+      showToast('err', err);
     }
   };
 
@@ -232,8 +234,8 @@ export function ReportsAndSettingsScreen({
                   <div className="flex items-center gap-1 text-[11px] font-bold uppercase text-emerald-700">
                     <TrendingUp className="h-3.5 w-3.5" /> Ganancia Neta Est.
                     <HelpTooltip
-                      title="Ganancia Estimada"
-                      text="Suma de tus ventas menos el costo de compra registrado en cada prenda durante estas fechas."
+                      title={HELP_TEXTS.reportsSettings.netProfit.title}
+                      text={HELP_TEXTS.reportsSettings.netProfit.text}
                     />
                   </div>
                   <div className="mt-1 text-xl font-black text-emerald-700">
@@ -386,8 +388,8 @@ export function ReportsAndSettingsScreen({
                   Tipo de Recibos y Facturación Fiscal (DGII)
                 </h2>
                 <HelpTooltip
-                  title="Recibo Interno vs Comprobantes DGII"
-                  text="Actualmente emites recibos internos sin ITBIS (0%). Cuando formalices NCF o factura electrónica DGII, se activará aquí sin perder tu historial."
+                  title={HELP_TEXTS.reportsSettings.dgiiSection.title}
+                  text={HELP_TEXTS.reportsSettings.dgiiSection.text}
                 />
               </div>
               <p className="text-xs">
@@ -469,12 +471,12 @@ export function ReportsAndSettingsScreen({
                 <label className="flex items-center gap-1.5 text-xs font-bold">
                   <Printer className="h-3.5 w-3.5 text-[#C5A059]" /> Impresora de Recibos (80mm)
                   <HelpTooltip
-                    title="Cómo elegir la conexión"
-                    text="Deja Cable USB directo si está conectada por USB a esta PC (abre el cajón del dinero). Usa Red/Wi-Fi solo si conectaron el cable de red con IP fija."
+                    title={HELP_TEXTS.reportsSettings.receiptPrinter.title}
+                    text={HELP_TEXTS.reportsSettings.receiptPrinter.text}
                   />
                 </label>
                 <p className="text-boutique-secondary text-[11px]">
-                  Elige la impresora de caja (ej. Q-MAX) para imprimir tickets al cobrar.
+                  {HELP_TEXTS.reportsSettings.receiptPrinterHelper}
                 </p>
                 <select
                   value={localCfg.impresora_recibos}
@@ -522,7 +524,7 @@ export function ReportsAndSettingsScreen({
                   <Printer className="h-3.5 w-3.5 text-[#C5A059]" /> Impresora de Etiquetas / Stickers
                 </label>
                 <p className="text-boutique-secondary text-[11px]">
-                  Para imprimir etiquetas adhesivas de precio y código de barras (1.25&quot; × 1.00&quot;).
+                  {HELP_TEXTS.reportsSettings.labelPrinterHelper}
                 </p>
                 <select
                   value={localCfg.impresora_etiquetas}
@@ -560,8 +562,8 @@ export function ReportsAndSettingsScreen({
                 <label className="text-boutique-secondary mb-1 flex items-center gap-1 text-[11px] font-bold">
                   Descuento máximo de cajera sin clave (%)
                   <HelpTooltip
-                    title="Tope de Descuento"
-                    text="Porcentaje máximo que puede rebajar una cajera en caja. Si aplica un descuento mayor, pedirá PIN de Administrador."
+                    title={HELP_TEXTS.reportsSettings.cashierDiscountCap.title}
+                    text={HELP_TEXTS.reportsSettings.cashierDiscountCap.text}
                   />
                 </label>
                 <input
@@ -578,8 +580,7 @@ export function ReportsAndSettingsScreen({
                   className="boutique-input w-full rounded-xl px-3 py-2 text-xs font-bold"
                 />
                 <p className="text-boutique-secondary mt-1 text-[11px]">
-                  Si una cajera aplica un descuento mayor a este porcentaje, el sistema pedirá clave
-                  del Admin.
+                  {HELP_TEXTS.reportsSettings.cashierDiscountHelper}
                 </p>
               </div>
 
@@ -595,7 +596,7 @@ export function ReportsAndSettingsScreen({
                   className="boutique-input w-full resize-y rounded-xl px-3 py-2 text-xs leading-relaxed"
                 />
                 <p className="text-boutique-secondary mt-1 text-[11px]">
-                  Escribe normalmente y presiona la tecla <b>Enter</b> cuando quieras pasar a otra línea.
+                  {HELP_TEXTS.reportsSettings.footerHelper}
                 </p>
                 {localCfg.pie_ticket.trim() && (
                   <div className="boutique-muted mt-2 rounded-xl border border-dashed border-[#C5A059]/45 px-3 py-2 text-center text-[11px]">
@@ -643,13 +644,13 @@ export function ReportsAndSettingsScreen({
               <button type="submit" className="btn-gold rounded-xl px-5 py-2.5 text-xs font-black">
                 Guardar Configuración
               </button>
-              <button
+                <button
                 type="button"
                 onClick={() =>
                   repo
                     .abrirGaveta()
                     .then(() => showToast('ok', 'Se envió la señal para abrir la caja de dinero.'))
-                    .catch((err) => showToast('err', err.message))
+                    .catch((err) => showToast('err', err))
                 }
                 className="boutique-card rounded-xl px-4 py-2.5 text-xs font-bold hover:border-[#C5A059]"
               >
@@ -660,15 +661,7 @@ export function ReportsAndSettingsScreen({
         </div>
       )}
 
-      {toast && (
-        <div
-          className={`fixed bottom-5 right-5 z-50 rounded-xl px-4 py-3 text-xs font-bold text-white shadow-xl ${
-            toast.type === 'ok' ? 'bg-emerald-700' : 'bg-rose-700'
-          }`}
-        >
-          {toast.msg}
-        </div>
-      )}
+      <UiToastBanner toast={toast} />
     </div>
   );
 }

@@ -1,6 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { SyncStatus } from '@yazlin/shared';
+import { toAppError, type SyncStatus } from '@yazlin/shared';
 import type { SqlitePosStore, SyncQueueRecord } from './sqliteRepo';
+
+export interface SyncLogger {
+  error: (scope: string, err: unknown, meta?: unknown) => void;
+}
 
 export class SyncEngine {
   private timer: NodeJS.Timeout | null = null;
@@ -10,7 +14,8 @@ export class SyncEngine {
 
   constructor(
     private readonly store: SqlitePosStore,
-    private readonly supabase: SupabaseClient | null
+    private readonly supabase: SupabaseClient | null,
+    private readonly logger?: SyncLogger
   ) {}
 
   start(): void {
@@ -83,7 +88,12 @@ export class SyncEngine {
           this.store.markSyncSuccess(item.id);
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
+          // sync_queue.last_error conserva el detalle técnico; la UI recibe el mensaje humano.
           this.store.markSyncFailure(item.id, msg);
+          this.logger?.error('SyncEngine:pushQueueItem', err, {
+            op_type: item.op_type,
+            record_id: item.record_id,
+          });
           throw err;
         }
       }
@@ -102,7 +112,12 @@ export class SyncEngine {
       this.lastSyncedAt = new Date().toISOString();
       this.lastError = null;
     } catch (err) {
-      this.lastError = err instanceof Error ? err.message : 'Sin conexión a internet';
+      this.logger?.error('SyncEngine:syncNow', err);
+      const appErr = toAppError(err);
+      this.lastError =
+        appErr.code === 'ERR_GENERIC_000'
+          ? 'No pudimos sincronizar con la nube. Se reintentará automáticamente.'
+          : appErr.message;
     } finally {
       this.syncing = false;
     }

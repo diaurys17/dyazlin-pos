@@ -5,6 +5,7 @@ import {
   canPerformAction,
   formatDateDO,
   formatRD,
+  HELP_TEXTS,
   type PosRepository,
   type TiendaConfig,
   type TurnoCaja,
@@ -13,6 +14,7 @@ import {
 } from '@yazlin/shared';
 import { AdminPinModal } from '../components/AdminPinModal';
 import { DigitalInvoiceModal } from '../components/DigitalInvoiceModal';
+import { buildToastPayload, UiToastBanner, type UiToastState } from '../components/ErrorNotice';
 import { HelpTooltip } from '../components/HelpTooltip';
 
 interface CashRegisterScreenProps {
@@ -43,11 +45,11 @@ export function CashRegisterScreen({
 
   const [ventaParaAnular, setVentaParaAnular] = useState<Venta | null>(null);
   const [digitalSale, setDigitalSale] = useState<Venta | null>(null);
-  const [toast, setToast] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const [toast, setToast] = useState<UiToastState>(null);
   const [busy, setBusy] = useState(false);
 
-  const showToast = (type: 'ok' | 'err', msg: string) => {
-    setToast({ type, msg });
+  const showToast = (type: 'ok' | 'err', payload: unknown) => {
+    setToast(buildToastPayload(type, payload));
     setTimeout(() => setToast(null), 4000);
   };
 
@@ -70,7 +72,7 @@ export function CashRegisterScreen({
       setUltimoCierre(null);
       showToast('ok', 'Turno de caja iniciado.');
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Error abriendo caja');
+      showToast('err', err);
     } finally {
       setBusy(false);
     }
@@ -100,7 +102,7 @@ export function CashRegisterScreen({
       }
       showToast('ok', 'Cierre de caja completado.');
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Error cerrando caja');
+      showToast('err', err);
     } finally {
       setBusy(false);
     }
@@ -137,10 +139,7 @@ export function CashRegisterScreen({
               <div>
                 <label className="mb-1 flex items-center gap-1.5 text-xs font-bold">
                   Fondo Inicial en Gaveta (RD$)
-                  <HelpTooltip
-                    title="Fondo Inicial"
-                    text="Dinero sencillo que dejas en el cajón al comenzar el turno para poder dar devuelta."
-                  />
+                  <HelpTooltip {...HELP_TEXTS.cashRegister.openingFloat} />
                 </label>
                 <input
                   type="number"
@@ -151,7 +150,7 @@ export function CashRegisterScreen({
                   className="boutique-input w-full rounded-xl px-3.5 py-2.5 text-sm font-bold"
                 />
                 <p className="text-boutique-secondary mt-1 text-[11px]">
-                  Escribe 0 si la gaveta inicia sin sencillo.
+                  {HELP_TEXTS.cashRegister.openingHelper}
                 </p>
               </div>
               <button
@@ -197,10 +196,7 @@ export function CashRegisterScreen({
                 <div>
                   <label className="mb-1 flex items-center gap-1 text-[11px] font-bold">
                     Vouchers Tarjeta
-                    <HelpTooltip
-                      title="Vouchers de Tarjeta"
-                      text="Suma los totales de todos los recibos del verifone/tarjeta cobrados durante este turno."
-                    />
+                    <HelpTooltip {...HELP_TEXTS.cashRegister.cardVouchers} />
                   </label>
                   <input
                     required
@@ -215,10 +211,7 @@ export function CashRegisterScreen({
                 <div>
                   <label className="mb-1 flex items-center gap-1 text-[11px] font-bold">
                     Transferencias
-                    <HelpTooltip
-                      title="Transferencias"
-                      text="Suma solo las transferencias bancarias confirmadas que corresponden a este turno."
-                    />
+                    <HelpTooltip {...HELP_TEXTS.cashRegister.transfers} />
                   </label>
                   <input
                     required
@@ -241,10 +234,7 @@ export function CashRegisterScreen({
                   <div className="flex justify-between">
                     <span className="inline-flex items-center gap-1">
                       Diferencia actual:
-                      <HelpTooltip
-                        title="Cálculo del Cuadre"
-                        text="Compara el dinero inicial más las ventas del turno contra lo que acabas de contar."
-                      />
+                      <HelpTooltip {...HELP_TEXTS.cashRegister.variance} />
                     </span>
                     <b
                       className={
@@ -267,7 +257,7 @@ export function CashRegisterScreen({
                   className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
                 />
                 <p className="text-boutique-secondary mt-1 text-[10px]">
-                  Anota cualquier salida de dinero, gasto menor o motivo si sobra o falta efectivo.
+                  {HELP_TEXTS.cashRegister.notesHelper}
                 </p>
               </div>
 
@@ -310,10 +300,7 @@ export function CashRegisterScreen({
               <Receipt className="h-4 w-4 text-[#C5A059]" />
               <h2 className="font-editorial text-lg font-bold">Tickets Recientes</h2>
             </div>
-            <HelpTooltip
-              title="Reimprimir o Anular"
-              text="El ícono dorado abre la factura para WhatsApp/PDF. El botón rojo anula el ticket y devuelve todas las prendas al inventario."
-            />
+            <HelpTooltip {...HELP_TEXTS.cashRegister.recentTickets} />
           </div>
 
           <div className="max-h-96 flex-1 divide-y divide-[#E7DFD0]/60 overflow-y-auto">
@@ -367,7 +354,7 @@ export function CashRegisterScreen({
                             await loadVentas();
                             showToast('ok', `Ticket ${v.numero_ticket} anulado y stock restaurado.`);
                           } catch (err) {
-                            showToast('err', err instanceof Error ? err.message : 'Error al anular');
+                            showToast('err', err);
                           }
                           return;
                         }
@@ -410,20 +397,12 @@ export function CashRegisterScreen({
             await loadVentas();
             showToast('ok', `Ticket ${target.numero_ticket} anulado y stock restaurado.`);
           } catch (err) {
-            showToast('err', err instanceof Error ? err.message : 'Error al anular');
+            showToast('err', err);
           }
         }}
       />
 
-      {toast && (
-        <div
-          className={`fixed bottom-5 right-5 z-50 rounded-xl px-4 py-3 text-xs font-bold text-white shadow-xl ${
-            toast.type === 'ok' ? 'bg-emerald-700' : 'bg-rose-700'
-          }`}
-        >
-          {toast.msg}
-        </div>
-      )}
+      <UiToastBanner toast={toast} />
     </div>
   );
 }

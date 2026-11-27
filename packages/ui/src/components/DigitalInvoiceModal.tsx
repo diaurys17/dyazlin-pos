@@ -4,6 +4,7 @@ import {
   buildDigitalBoutiqueInvoiceHtml,
   formatDateDO,
   formatRD,
+  HELP_TEXTS,
   type PedidoTiktok,
   type PosRepository,
   type TiendaConfig,
@@ -158,8 +159,8 @@ export function DigitalInvoiceModal({ open, doc, config, repo, onClose }: Digita
 
         <div className="flex flex-wrap items-center gap-2 border-t border-[#E7DFD0] bg-white px-5 py-3">
           <HelpTooltip
-            title="Enviar Comprobante Digital"
-            text="Copiar Texto WhatsApp deja el resumen listo para pegarlo en el chat de la clienta. Guardar PDF genera el comprobante elegante completo."
+            title={HELP_TEXTS.digitalInvoice.sendActions.title}
+            text={HELP_TEXTS.digitalInvoice.sendActions.text}
           />
           <button
             type="button"

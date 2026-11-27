@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   canPerformAction,
+  HELP_TEXTS,
   ROLE_LABELS,
   type PosRepository,
   type SyncStatus,
@@ -257,8 +258,8 @@ function PosAppShellInner({
               </span>
             </button>
             <HelpTooltip
-              title="Conexión con la Nube"
-              text="Nube al día confirma que inventario, pedidos y ventas están sincronizados con el celular. Si se va el internet, sigues vendiendo normal y luego sube solo."
+              title={HELP_TEXTS.shell.cloudSync.title}
+              text={HELP_TEXTS.shell.cloudSync.text}
             />
           </div>
 

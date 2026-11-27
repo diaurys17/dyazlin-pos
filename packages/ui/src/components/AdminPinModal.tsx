@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Lock, X } from 'lucide-react';
-import type { AccionPermiso, PosRepository, Usuario } from '@yazlin/shared';
+import { AppError, type AccionPermiso, type PosRepository, type PublicAppError, type Usuario } from '@yazlin/shared';
+import { InlineErrorBox, toUiErrorInfo } from './ErrorNotice';
 
 interface AdminPinModalProps {
   open: boolean;
@@ -22,7 +23,7 @@ export function AdminPinModal({
   onClose,
 }: AdminPinModalProps) {
   const [pin, setPin] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<PublicAppError | null>(null);
   const [loading, setLoading] = useState(false);
 
   if (!open) return null;
@@ -34,13 +35,13 @@ export function AdminPinModal({
     try {
       const admin = await repo.verifyAdminPin(pin, requiredAction);
       if (!admin) {
-        setError('PIN sin autorización o incorrecto.');
+        setError(new AppError('ERR_USER_002').toPublicError());
         return;
       }
       setPin('');
       onSuccess(admin);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error validando PIN');
+      setError(toUiErrorInfo(err));
     } finally {
       setLoading(false);
     }
@@ -84,11 +85,7 @@ export function AdminPinModal({
             />
           </div>
 
-          {error && (
-            <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
-              {error}
-            </div>
-          )}
+          <InlineErrorBox error={error} />
 
           <div className="flex gap-2">
             <button

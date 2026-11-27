@@ -5,6 +5,7 @@ import { dirname } from 'node:path';
 // @ts-ignore node:sqlite está integrado en Node 22.5+ / Electron 35+
 import { DatabaseSync } from 'node:sqlite';
 import {
+  AppError,
   assertCanDeleteUsuario,
   calculateCartTotals,
   calculateCashChange,
@@ -16,6 +17,7 @@ import {
   normalizeMultilineText,
   prepareUsuarioSave,
   roundMoney,
+  toAppError,
   type AccionPermiso,
   type CanalVenta,
   type Categoria,
@@ -460,7 +462,7 @@ export class SqlitePosStore {
       .prepare(`SELECT * FROM usuarios WHERE username = ? AND pin_caja = ? AND activo = 1`)
       .get(username.trim().toLowerCase(), pin.trim()) as Record<string, unknown> | undefined;
     if (!row) {
-      throw new Error('Usuario o PIN incorrecto. Verifica que elegiste tu perfil y vuelve a escribir tu clave.');
+      throw new AppError('ERR_USER_001');
     }
     const now = new Date().toISOString();
     this.db.prepare(`UPDATE usuarios SET ultimo_acceso = ? WHERE id = ?`).run(now, row.id as string);
@@ -584,7 +586,7 @@ export class SqlitePosStore {
       this.db.exec('COMMIT');
     } catch (err) {
       this.db.exec('ROLLBACK');
-      throw err;
+      throw toAppError(err);
     }
 
     return {
@@ -663,9 +665,13 @@ export class SqlitePosStore {
     const id = randomUUID();
     const now = new Date().toISOString();
     const pref = prefijo_sku.trim().toUpperCase().slice(0, 4) || 'GEN';
-    this.db
-      .prepare(`INSERT INTO categorias (id, nombre, prefijo_sku, activo, updated_at) VALUES (?, ?, ?, 1, ?)`)
-      .run(id, nombre.trim(), pref, now);
+    try {
+      this.db
+        .prepare(`INSERT INTO categorias (id, nombre, prefijo_sku, activo, updated_at) VALUES (?, ?, ?, 1, ?)`)
+        .run(id, nombre.trim(), pref, now);
+    } catch (err) {
+      throw toAppError(err);
+    }
     const cat: Categoria = { id, nombre: nombre.trim(), prefijo_sku: pref, activo: true, updated_at: now };
     this.enqueueSync('UPSERT_CATEGORIA', id, cat);
     return cat;
@@ -720,9 +726,9 @@ export class SqlitePosStore {
       .prepare(`SELECT id, nombre FROM productos WHERE UPPER(codigo_barras) = ? AND id != ?`)
       .get(codigo, id) as { id: string; nombre: string } | undefined;
     if (conflict) {
-      throw new Error(
-        `El código de barras "${codigo}" ya pertenece a "${conflict.nombre}". Escribe otro código o déjalo vacío para generar uno automático.`
-      );
+      throw new AppError('ERR_STOCK_002', {
+        message: `El código de barras "${codigo}" ya pertenece a "${conflict.nombre}".`,
+      });
     }
     const precioDetalle = roundMoney(input.precio_detalle);
     const precioMayor = roundMoney(input.precio_mayor || precioDetalle);
@@ -851,7 +857,7 @@ export class SqlitePosStore {
       this.db.exec('COMMIT');
     } catch (err) {
       this.db.exec('ROLLBACK');
-      throw err;
+      throw toAppError(err);
     }
 
     this.enqueueSync('UPSERT_PRODUCTOS_LOTE', created[0]?.id ?? randomUUID(), created);
@@ -863,7 +869,7 @@ export class SqlitePosStore {
     const row = this.db.prepare(`SELECT * FROM productos WHERE id = ?`).get(productoId) as
       | Record<string, unknown>
       | undefined;
-    if (!row) throw new Error('Producto no encontrado.');
+    if (!row) throw new AppError('ERR_STOCK_003');
     const nuevoTotal = Math.max(0, Number(row.stock_total) + delta);
 
     this.db
@@ -964,7 +970,7 @@ export class SqlitePosStore {
     const turno = this.db.prepare(`SELECT * FROM turnos_caja WHERE id = ?`).get(turnoId) as unknown as
       | TurnoCaja
       | undefined;
-    if (!turno) throw new Error('Turno no encontrado.');
+    if (!turno) throw new AppError('ERR_CAJA_001');
 
     const variance = calculateCuadreVariance(turno, conteo);
     const now = new Date().toISOString();
@@ -1111,13 +1117,15 @@ export class SqlitePosStore {
           | { nombre: string; stock_total: number; stock_reservado: number }
           | undefined;
         if (!prod) {
-          throw new Error(`Prenda no encontrada: ${item.nombre_snapshot}`);
+          throw new AppError('ERR_STOCK_003', {
+            message: `No encontramos la prenda "${item.nombre_snapshot}" en inventario.`,
+          });
         }
         const disp = Math.max(0, prod.stock_total - prod.stock_reservado);
         if (disp < item.cantidad) {
-          throw new Error(
-            `Stock disponible insuficiente para "${prod.nombre}" (disponible: ${disp}, pedido: ${item.cantidad}). Revisa si está apartado en TikTok o reduce la cantidad.`
-          );
+          throw new AppError('ERR_STOCK_001', {
+            message: `Stock disponible insuficiente para "${prod.nombre}" (disponible: ${disp}, pedido: ${item.cantidad}).`,
+          });
         }
         insItem.run(
           item.id,
@@ -1197,7 +1205,7 @@ export class SqlitePosStore {
       this.db.exec('COMMIT');
     } catch (err) {
       this.db.exec('ROLLBACK');
-      throw err;
+      throw toAppError(err);
     }
 
     this.enqueueSync('CREAR_VENTA', ventaId, { p_venta: ventaPayload, p_items: itemsPayload });
@@ -1268,7 +1276,9 @@ export class SqlitePosStore {
       | Venta
       | undefined;
     if (!venta || venta.estado === 'ANULADA') {
-      throw new Error('Esta venta ya fue anulada o no existe. Recarga la lista para ver su estado.');
+      throw new AppError('ERR_TICKET_002', {
+        message: 'Esta venta ya fue anulada o no existe.',
+      });
     }
 
     const items = this.db
@@ -1309,7 +1319,7 @@ export class SqlitePosStore {
       this.db.exec('COMMIT');
     } catch (err) {
       this.db.exec('ROLLBACK');
-      throw err;
+      throw toAppError(err);
     }
 
     this.enqueueSync('ANULAR_VENTA', ventaId, { p_venta_id: ventaId, p_admin_id: adminId, p_motivo: motivo });
@@ -1321,10 +1331,12 @@ export class SqlitePosStore {
       | Record<string, unknown>
       | undefined;
     if (!ventaRow) {
-      throw new Error('No encontramos ese ticket. Revisa el código en el recibo o en Cuadre → Tickets Recientes.');
+      throw new AppError('ERR_TICKET_001');
     }
     if (ventaRow.estado === 'ANULADA') {
-      throw new Error('No se puede devolver una prenda de una venta anulada. Busca un ticket cobrado vigente.');
+      throw new AppError('ERR_TICKET_002', {
+        message: 'No se puede devolver una prenda de una venta anulada.',
+      });
     }
 
     const item = this.db
@@ -1332,11 +1344,16 @@ export class SqlitePosStore {
       .get(input.venta_original_id, input.producto_id) as
       | { precio_unitario: number; cantidad: number }
       | undefined;
-    if (!item) throw new Error('Esa prenda no pertenece a este ticket. Selecciona una de la lista.');
+    if (!item) {
+      throw new AppError('ERR_TICKET_003', {
+        message: 'Esa prenda no pertenece a este ticket.',
+      });
+    }
     if (input.cantidad > item.cantidad) {
-      throw new Error(
-        `Solo se vendieron ${item.cantidad} unidad(es) en este ticket. Baja la cantidad a ${item.cantidad} o menos.`
-      );
+      throw new AppError('ERR_TICKET_003', {
+        message: `Solo se vendieron ${item.cantidad} unidad(es) en este ticket.`,
+        hint: `Baja la cantidad a ${item.cantidad} o menos para continuar.`,
+      });
     }
 
     const now = new Date().toISOString();
@@ -1487,9 +1504,9 @@ export class SqlitePosStore {
           .get(item.producto_id) as { stock_total: number; stock_reservado: number; nombre: string };
         const disp = Math.max(0, prod.stock_total - prod.stock_reservado);
         if (disp < item.cantidad) {
-          throw new Error(
-            `Stock disponible insuficiente para "${prod.nombre}" (disponible: ${disp}). Reduce la cantidad o libera otro apartado.`
-          );
+          throw new AppError('ERR_STOCK_001', {
+            message: `Stock disponible insuficiente para "${prod.nombre}" (disponible: ${disp}).`,
+          });
         }
 
         this.db
@@ -1516,7 +1533,7 @@ export class SqlitePosStore {
       this.db.exec('COMMIT');
     } catch (err) {
       this.db.exec('ROLLBACK');
-      throw err;
+      throw toAppError(err);
     }
 
     this.enqueueSync('CREAR_PEDIDO', pedidoId, { p_pedido: pedidoPayload, p_items: itemsPayload });
@@ -1549,7 +1566,7 @@ export class SqlitePosStore {
     this.db.prepare(`UPDATE pedidos_tiktok SET ${fields.join(', ')} WHERE id = ?`).run(...values);
     this.enqueueSync('ACTUALIZAR_PEDIDO', pedidoId, { id: pedidoId, ...patch, updated_at: now });
     const found = this.listPedidos().find((p) => p.id === pedidoId);
-    if (!found) throw new Error('Pedido no encontrado.');
+    if (!found) throw new AppError('ERR_TICKET_004');
     return found;
   }
 
@@ -1559,7 +1576,7 @@ export class SqlitePosStore {
       | PedidoTiktok
       | undefined;
     if (!ped || ped.estado_envio === 'CANCELADO' || ped.venta_id) {
-      throw new Error('Este pedido no puede cancelarse.');
+      throw new AppError('ERR_TICKET_005');
     }
 
     const items = this.db
@@ -1582,12 +1599,12 @@ export class SqlitePosStore {
       this.db.exec('COMMIT');
     } catch (err) {
       this.db.exec('ROLLBACK');
-      throw err;
+      throw toAppError(err);
     }
 
     this.enqueueSync('CANCELAR_PEDIDO', pedidoId, { p_pedido_id: pedidoId, p_usuario_id: usuarioId });
     const found = this.listPedidos().find((p) => p.id === pedidoId);
-    if (!found) throw new Error('Pedido no encontrado.');
+    if (!found) throw new AppError('ERR_TICKET_004');
     return found;
   }
 
@@ -1601,7 +1618,7 @@ export class SqlitePosStore {
     const now = new Date().toISOString();
     const pedido = this.listPedidos().find((p) => p.id === pedidoId);
     if (!pedido || pedido.venta_id || pedido.estado_envio === 'CANCELADO') {
-      throw new Error('Pedido no disponible para facturar.');
+      throw new AppError('ERR_TICKET_005');
     }
 
     const ventaId = randomUUID();
@@ -1700,7 +1717,7 @@ export class SqlitePosStore {
       this.db.exec('COMMIT');
     } catch (err) {
       this.db.exec('ROLLBACK');
-      throw err;
+      throw toAppError(err);
     }
 
     this.enqueueSync('COMPLETAR_PEDIDO', pedidoId, {

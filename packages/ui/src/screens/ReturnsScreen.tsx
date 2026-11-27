@@ -1,15 +1,18 @@
 import { useState, type FormEvent } from 'react';
 import { RefreshCcw, Search, Ticket } from 'lucide-react';
 import {
+  AppError,
   canPerformAction,
   formatDateDO,
   formatRD,
+  HELP_TEXTS,
   type DevolucionVale,
   type PosRepository,
   type Usuario,
   type Venta,
 } from '@yazlin/shared';
 import { AdminPinModal } from '../components/AdminPinModal';
+import { buildToastPayload, UiToastBanner, type UiToastState } from '../components/ErrorNotice';
 import { HelpTooltip } from '../components/HelpTooltip';
 
 interface ReturnsScreenProps {
@@ -26,18 +29,23 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
   const [motivo, setMotivo] = useState('Cambio de talla');
   const [valeGenerado, setValeGenerado] = useState<DevolucionVale | null>(null);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
-  const [toast, setToast] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const [toast, setToast] = useState<UiToastState>(null);
   const [busy, setBusy] = useState(false);
 
-  const showToast = (type: 'ok' | 'err', msg: string) => {
-    setToast({ type, msg });
+  const showToast = (type: 'ok' | 'err', payload: unknown) => {
+    setToast(buildToastPayload(type, payload));
     setTimeout(() => setToast(null), 4000);
   };
 
   const handleSearchTicket = async (e: FormEvent) => {
     e.preventDefault();
     if (!ticketSearch.trim()) {
-      showToast('err', 'Escribe el número del ticket (ej. T-1A2B3C) antes de buscar.');
+      showToast(
+        'err',
+        new AppError('ERR_TICKET_001', {
+          message: 'Escribe el número del ticket (ej. T-1A2B3C) antes de buscar.',
+        })
+      );
       return;
     }
     const found = await repo.getVentaByTicket(ticketSearch.trim());
@@ -45,7 +53,9 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
       setVenta(null);
       showToast(
         'err',
-        `No encontramos el ticket "${ticketSearch.trim()}". Verifica el recibo o búscalo en Cuadre → Tickets Recientes.`
+        new AppError('ERR_TICKET_001', {
+          message: `No encontramos el ticket "${ticketSearch.trim()}".`,
+        })
       );
       return;
     }
@@ -69,7 +79,7 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
       setValeGenerado(vale);
       showToast('ok', 'Devolución registrada. Prenda devuelta al inventario.');
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Error registrando devolución');
+      showToast('err', err);
     } finally {
       setBusy(false);
     }
@@ -116,7 +126,7 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
           </button>
         </form>
         <p className="text-boutique-secondary px-1 text-[11px]">
-          Encuéntralo en la parte superior del recibo o en la pestaña <b>Cuadre → Tickets Recientes</b>.
+          {HELP_TEXTS.returns.ticketHelper}
         </p>
       </div>
 
@@ -176,8 +186,8 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
               <label className="mb-1 flex items-center gap-1.5 text-xs font-bold">
                 Tipo de gestión
                 <HelpTooltip
-                  title="Vale vs Cambio Directo"
-                  text="Vale crea un código con saldo a favor para usar luego en Caja. Cambio directo devuelve esta prenda al stock para entregar otra talla o color de inmediato."
+                  title={HELP_TEXTS.returns.modeSelector.title}
+                  text={HELP_TEXTS.returns.modeSelector.text}
                 />
               </label>
               <select
@@ -216,8 +226,8 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
           <div className="flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-widest">
             Vale Boutique Generado
             <HelpTooltip
-              title="Cómo canjear el vale"
-              text="En la pantalla de Caja selecciona método de pago Vale, escribe este código y presiona Validar."
+              title={HELP_TEXTS.returns.voucherCard.title}
+              text={HELP_TEXTS.returns.voucherCard.text}
             />
           </div>
           <div className="mt-1 font-mono text-2xl font-black">{valeGenerado.codigo_vale}</div>
@@ -243,15 +253,7 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
         }}
       />
 
-      {toast && (
-        <div
-          className={`fixed bottom-5 right-5 z-50 rounded-xl px-4 py-3 text-xs font-bold text-white shadow-xl ${
-            toast.type === 'ok' ? 'bg-emerald-700' : 'bg-rose-700'
-          }`}
-        >
-          {toast.msg}
-        </div>
-      )}
+      <UiToastBanner toast={toast} />
     </div>
   );
 }

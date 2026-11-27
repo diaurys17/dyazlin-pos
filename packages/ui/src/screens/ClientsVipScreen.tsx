@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Crown, MessageCircle, Plus, Search, ShoppingBag, UserPlus, X } from 'lucide-react';
 import {
+  AppError,
   formatDateDO,
   formatRD,
+  HELP_TEXTS,
   type Cliente,
   type PedidoTiktok,
   type PosRepository,
+  type PublicAppError,
   type TiendaConfig,
   type Venta,
 } from '@yazlin/shared';
 import { DigitalInvoiceModal } from '../components/DigitalInvoiceModal';
+import { InlineErrorBox, toUiErrorInfo } from '../components/ErrorNotice';
 import { HelpTooltip } from '../components/HelpTooltip';
 
 interface ClientsVipScreenProps {
@@ -35,7 +39,7 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
   const [invoiceDoc, setInvoiceDoc] = useState<
     { kind: 'VENTA'; venta: Venta } | { kind: 'PEDIDO'; pedido: PedidoTiktok } | null
   >(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<PublicAppError | null>(null);
 
   const loadData = async () => {
     const [clis, vts, peds] = await Promise.all([
@@ -98,7 +102,7 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
   const handleSaveClient = async (e: FormEvent) => {
     e.preventDefault();
     if (!nombre.trim()) {
-      setFormError('Escribe el nombre de la clienta para guardarla.');
+      setFormError(new AppError('ERR_CAJA_004').toPublicError());
       return;
     }
     setFormError(null);
@@ -119,7 +123,7 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
       await loadData();
       setSelectedClient(saved);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'No se pudo guardar la clienta.');
+      setFormError(toUiErrorInfo(err));
     }
   };
 
@@ -243,8 +247,8 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
                   <div className="text-boutique-secondary flex items-center gap-1 text-[10px] font-bold uppercase">
                     Talla Habitual
                     <HelpTooltip
-                      title="Talla Habitual"
-                      text="Se calcula automáticamente según las tallas que más ha comprado esta clienta."
+                      title={HELP_TEXTS.clients.usualSize.title}
+                      text={HELP_TEXTS.clients.usualSize.text}
                     />
                   </div>
                   <div className="mt-1 text-base font-black">{selectedProfile.topSize}</div>
@@ -362,7 +366,7 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
                 className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
               />
               <p className="text-boutique-secondary mt-1 text-[10px]">
-                Escribe 10 dígitos sin guiones para abrir su chat de WhatsApp en 1 clic.
+                {HELP_TEXTS.clients.whatsappHelper}
               </p>
             </div>
             <input
@@ -377,11 +381,7 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
               placeholder="Dirección / Sucursal paquetería"
               className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
             />
-            {formError && (
-              <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
-                {formError}
-              </div>
-            )}
+            <InlineErrorBox error={formError} />
             <button type="submit" className="btn-gold flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-black">
               <Plus className="h-4 w-4" /> Guardar Clienta
             </button>

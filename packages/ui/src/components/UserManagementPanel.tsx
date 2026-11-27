@@ -19,11 +19,14 @@ import {
   X,
 } from 'lucide-react';
 import { HelpTooltip } from './HelpTooltip';
+import { InlineErrorBox, toUiErrorInfo } from './ErrorNotice';
 import {
+  AppError,
   buildPermissionMapForRole,
   compactCustomPermissions,
   formatDateDO,
   generateRandomPin,
+  HELP_TEXTS,
   normalizeUsername,
   PERMISSION_DEFINITIONS,
   ROLE_DESCRIPTIONS,
@@ -31,6 +34,7 @@ import {
   type AccionPermiso,
   type PermisosPersonalizados,
   type PosRepository,
+  type PublicAppError,
   type RolUsuario,
   type Usuario,
 } from '@yazlin/shared';
@@ -39,7 +43,7 @@ interface UserManagementPanelProps {
   repo: PosRepository;
   currentUser: Usuario;
   onCurrentUserUpdated: (updated: Usuario) => void;
-  onToast: (type: 'ok' | 'err', msg: string) => void;
+  onToast: (type: 'ok' | 'err', msgOrErr: unknown) => void;
 }
 
 const ROLE_ORDER: RolUsuario[] = ['ADMIN', 'SUPERVISOR', 'CAJERA', 'TIKTOK'];
@@ -71,7 +75,7 @@ export function UserManagementPanel({
   const [permMap, setPermMap] = useState<Record<AccionPermiso, boolean>>(() =>
     buildPermissionMapForRole('CAJERA')
   );
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<PublicAppError | null>(null);
   const [saving, setSaving] = useState(false);
 
   // Modal Confirmación Eliminar / Dar de baja
@@ -84,7 +88,7 @@ export function UserManagementPanel({
       const list = await repo.listUsuarios();
       setUsuarios(list);
     } catch (err) {
-      onToast('err', err instanceof Error ? err.message : 'No se pudieron cargar los usuarios');
+      onToast('err', err);
     } finally {
       setLoading(false);
     }
@@ -199,7 +203,7 @@ export function UserManagementPanel({
           : `Usuario "${saved.nombre}" creado y listo para iniciar sesión.`
       );
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Error guardando usuario');
+      setFormError(toUiErrorInfo(err));
     } finally {
       setSaving(false);
     }
@@ -207,11 +211,14 @@ export function UserManagementPanel({
 
   const handleToggleActivo = async (u: Usuario) => {
     if (u.es_protegido) {
-      onToast('err', 'El Administrador principal está protegido y no se puede suspender.');
+      onToast('err', new AppError('ERR_USER_006'));
       return;
     }
     if (u.id === currentUser.id) {
-      onToast('err', 'No puedes suspender tu propia sesión activa.');
+      onToast(
+        'err',
+        new AppError('ERR_USER_007', { message: 'No puedes suspender tu propia sesión activa.' })
+      );
       return;
     }
     try {
@@ -233,7 +240,7 @@ export function UserManagementPanel({
           : `${saved.nombre} suspendido: ya no puede iniciar sesión.`
       );
     } catch (err) {
-      onToast('err', err instanceof Error ? err.message : 'No se pudo cambiar el estado');
+      onToast('err', err);
     }
   };
 
@@ -246,7 +253,7 @@ export function UserManagementPanel({
       setDeleteTarget(null);
       onToast('ok', res.message);
     } catch (err) {
-      onToast('err', err instanceof Error ? err.message : 'No se pudo eliminar el usuario');
+      onToast('err', err);
     } finally {
       setDeleting(false);
     }
@@ -415,8 +422,8 @@ export function UserManagementPanel({
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#1F1E1C] px-2 py-0.5 text-[10px] font-bold text-[#D4B16A]">
                         <Shield className="h-3 w-3" /> Principal Protegido
                         <HelpTooltip
-                          title="Cuenta Principal Protegida"
-                          text="Puedes modificar su nombre, usuario y PIN, pero nunca se puede eliminar ni desactivar para no perder el acceso de dueño."
+                          title={HELP_TEXTS.users.protectedRoot.title}
+                          text={HELP_TEXTS.users.protectedRoot.text}
                         />
                       </span>
                     )}
@@ -700,8 +707,8 @@ export function UserManagementPanel({
                     <div className="flex items-center gap-1.5 text-xs font-bold">
                       Permisos Detallados (a gusto)
                       <HelpTooltip
-                        title="Permisos Personalizados"
-                        text="Al elegir un rol se marcan sus permisos recomendados, pero puedes activar o quitar opciones puntuales según la confianza de cada empleado."
+                        title={HELP_TEXTS.users.customPermissions.title}
+                        text={HELP_TEXTS.users.customPermissions.text}
                       />
                     </div>
                     <p className="text-boutique-secondary text-[11px]">
@@ -778,11 +785,7 @@ export function UserManagementPanel({
                 )}
               </div>
 
-              {formError && (
-                <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
-                  {formError}
-                </div>
-              )}
+              <InlineErrorBox error={formError} />
 
               <div className="flex justify-end gap-2 border-t border-[#E7DFD0] pt-3">
                 <button

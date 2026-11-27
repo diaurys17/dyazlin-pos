@@ -1,15 +1,45 @@
 import {
   buildLabelsHtml,
+  toAppError,
+  unwrapIpcEnvelope,
   type EtiquetaPrintItem,
+  type IpcResultEnvelope,
   type PosRepository,
 } from '@yazlin/shared';
 import { renderBarcodeSvgString } from '@yazlin/ui';
 
+type EnvelopeBridge<T> = {
+  [K in keyof T]: T[K] extends (...args: infer A) => Promise<infer R>
+    ? (...args: A) => Promise<IpcResultEnvelope<R>>
+    : T[K];
+};
+
+type ElectronPosBridge = EnvelopeBridge<
+  Omit<PosRepository, 'imprimirEtiquetas' | 'imprimirHtml' | 'getLocalState' | 'saveLocalState'>
+> & {
+  imprimirEtiquetas: (
+    items: EtiquetaPrintItem[],
+    htmlFallback?: string
+  ) => Promise<IpcResultEnvelope<void>>;
+  imprimirHtml?: (html: string) => Promise<IpcResultEnvelope<void>>;
+  getLocalState?: <T = unknown>(key: string) => Promise<IpcResultEnvelope<T | null>>;
+  saveLocalState?: (key: string, value: unknown) => Promise<IpcResultEnvelope<void>>;
+};
+
 declare global {
   interface Window {
-    electronPos: PosRepository & {
-      imprimirEtiquetas: (items: EtiquetaPrintItem[], htmlFallback?: string) => Promise<void>;
-    };
+    electronPos: ElectronPosBridge;
+  }
+}
+
+export async function callIpcWithEnvelope<T>(
+  fn: () => Promise<IpcResultEnvelope<T>>
+): Promise<T> {
+  try {
+    const res = await fn();
+    return unwrapIpcEnvelope(res);
+  } catch (err) {
+    throw toAppError(err);
   }
 }
 
@@ -17,68 +47,77 @@ export function createDesktopRepository(): PosRepository {
   const api = window.electronPos;
   return {
     mode: 'DESKTOP_OFFLINE_FIRST',
-    loginWithPin: (u, p) => api.loginWithPin(u, p),
-    listUsuarios: () => api.listUsuarios(),
-    saveUsuario: (u) => api.saveUsuario(u),
-    deleteUsuario: (id, actorId) => api.deleteUsuario(id, actorId),
-    verifyAdminPin: (p, a) => api.verifyAdminPin(p, a),
+    loginWithPin: (u, p) => callIpcWithEnvelope(() => api.loginWithPin(u, p)),
+    listUsuarios: () => callIpcWithEnvelope(() => api.listUsuarios()),
+    saveUsuario: (u) => callIpcWithEnvelope(() => api.saveUsuario(u)),
+    deleteUsuario: (id, actorId) => callIpcWithEnvelope(() => api.deleteUsuario(id, actorId)),
+    verifyAdminPin: (p, a) => callIpcWithEnvelope(() => api.verifyAdminPin(p, a)),
 
-    getConfig: () => api.getConfig(),
-    updateConfig: (patch) => api.updateConfig(patch),
-    listCategorias: () => api.listCategorias(),
-    saveCategoria: (n, p) => api.saveCategoria(n, p),
+    getConfig: () => callIpcWithEnvelope(() => api.getConfig()),
+    updateConfig: (patch) => callIpcWithEnvelope(() => api.updateConfig(patch)),
+    listCategorias: () => callIpcWithEnvelope(() => api.listCategorias()),
+    saveCategoria: (n, p) => callIpcWithEnvelope(() => api.saveCategoria(n, p)),
 
-    listProductos: (f) => api.listProductos(f),
-    findProductoByBarcode: (c) => api.findProductoByBarcode(c),
-    saveProducto: (i) => api.saveProducto(i),
-    crearLoteProductos: (i) => api.crearLoteProductos(i),
-    ajustarStock: (id, d, m, u) => api.ajustarStock(id, d, m, u),
+    listProductos: (f) => callIpcWithEnvelope(() => api.listProductos(f)),
+    findProductoByBarcode: (c) => callIpcWithEnvelope(() => api.findProductoByBarcode(c)),
+    saveProducto: (i) => callIpcWithEnvelope(() => api.saveProducto(i)),
+    crearLoteProductos: (i) => callIpcWithEnvelope(() => api.crearLoteProductos(i)),
+    ajustarStock: (id, d, m, u) => callIpcWithEnvelope(() => api.ajustarStock(id, d, m, u)),
 
-    listClientes: (q) => api.listClientes(q),
-    saveCliente: (i) => api.saveCliente(i),
+    listClientes: (q) => callIpcWithEnvelope(() => api.listClientes(q)),
+    saveCliente: (i) => callIpcWithEnvelope(() => api.saveCliente(i)),
 
-    getTurnoActivo: (u) => api.getTurnoActivo(u),
-    abrirTurno: (u, f) => api.abrirTurno(u, f),
-    cerrarTurno: (id, c) => api.cerrarTurno(id, c),
-    crearVenta: (i) => api.crearVenta(i),
-    listVentas: (f) => api.listVentas(f),
-    getVentaByTicket: (t) => api.getVentaByTicket(t),
-    anularVenta: (v, a, m) => api.anularVenta(v, a, m),
+    getTurnoActivo: (u) => callIpcWithEnvelope(() => api.getTurnoActivo(u)),
+    abrirTurno: (u, f) => callIpcWithEnvelope(() => api.abrirTurno(u, f)),
+    cerrarTurno: (id, c) => callIpcWithEnvelope(() => api.cerrarTurno(id, c)),
+    crearVenta: (i) => callIpcWithEnvelope(() => api.crearVenta(i)),
+    listVentas: (f) => callIpcWithEnvelope(() => api.listVentas(f)),
+    getVentaByTicket: (t) => callIpcWithEnvelope(() => api.getVentaByTicket(t)),
+    anularVenta: (v, a, m) => callIpcWithEnvelope(() => api.anularVenta(v, a, m)),
 
-    registrarDevolucion: (i) => api.registrarDevolucion(i),
-    buscarVale: (c) => api.buscarVale(c),
+    registrarDevolucion: (i) => callIpcWithEnvelope(() => api.registrarDevolucion(i)),
+    buscarVale: (c) => callIpcWithEnvelope(() => api.buscarVale(c)),
 
-    listPedidos: (e) => api.listPedidos(e),
-    crearPedido: (i) => api.crearPedido(i),
-    actualizarPedido: (id, patch, usuarioId) => api.actualizarPedido(id, patch, usuarioId),
-    cancelarPedido: (id, u) => api.cancelarPedido(id, u),
-    completarPedidoComoVenta: (p, u, t, m, r) => api.completarPedidoComoVenta(p, u, t, m, r),
+    listPedidos: (e) => callIpcWithEnvelope(() => api.listPedidos(e)),
+    crearPedido: (i) => callIpcWithEnvelope(() => api.crearPedido(i)),
+    actualizarPedido: (id, patch, usuarioId) =>
+      callIpcWithEnvelope(() => api.actualizarPedido(id, patch, usuarioId)),
+    cancelarPedido: (id, u) => callIpcWithEnvelope(() => api.cancelarPedido(id, u)),
+    completarPedidoComoVenta: (p, u, t, m, r) =>
+      callIpcWithEnvelope(() => api.completarPedidoComoVenta(p, u, t, m, r)),
 
-    getResumenReportes: (ini, fin) => api.getResumenReportes(ini, fin),
+    getResumenReportes: (ini, fin) => callIpcWithEnvelope(() => api.getResumenReportes(ini, fin)),
 
-    getSyncStatus: () => api.getSyncStatus(),
-    triggerSyncNow: () => api.triggerSyncNow(),
+    getSyncStatus: () => callIpcWithEnvelope(() => api.getSyncStatus()),
+    triggerSyncNow: () => callIpcWithEnvelope(() => api.triggerSyncNow()),
 
-    listPrinters: () => api.listPrinters(),
-    imprimirTicketVenta: (v) => api.imprimirTicketVenta(v),
-    imprimirGuiaEnvio: (p) => api.imprimirGuiaEnvio(p),
-    imprimirCierreCaja: (t) => api.imprimirCierreCaja(t),
+    listPrinters: () => callIpcWithEnvelope(() => api.listPrinters()),
+    imprimirTicketVenta: (v) => callIpcWithEnvelope(() => api.imprimirTicketVenta(v)),
+    imprimirGuiaEnvio: (p) => callIpcWithEnvelope(() => api.imprimirGuiaEnvio(p)),
+    imprimirCierreCaja: (t) => callIpcWithEnvelope(() => api.imprimirCierreCaja(t)),
     imprimirEtiquetas: async (items) => {
-      const cfg = await api.getConfig();
+      const cfg = await callIpcWithEnvelope(() => api.getConfig());
       const enriched = items.map((i) => ({
         ...i,
         barcodeSvg: renderBarcodeSvgString(i.codigo_barras),
       }));
       const htmlFallback = buildLabelsHtml(enriched, cfg.nombre_tienda);
-      await api.imprimirEtiquetas(items, htmlFallback);
+      await callIpcWithEnvelope(() => api.imprimirEtiquetas(items, htmlFallback));
     },
-    imprimirHtml: (html) => api.imprimirHtml?.(html) ?? Promise.resolve(),
-    abrirGaveta: () => api.abrirGaveta(),
+    imprimirHtml: (html) =>
+      api.imprimirHtml ? callIpcWithEnvelope(() => api.imprimirHtml!(html)) : Promise.resolve(),
+    abrirGaveta: () => callIpcWithEnvelope(() => api.abrirGaveta()),
 
-    checkForUpdates: () => api.checkForUpdates(),
-    installUpdateNow: () => api.installUpdateNow(),
+    checkForUpdates: () => callIpcWithEnvelope(() => api.checkForUpdates()),
+    installUpdateNow: () => callIpcWithEnvelope(() => api.installUpdateNow()),
 
-    getLocalState: (key) => api.getLocalState?.(key) ?? Promise.resolve(null),
-    saveLocalState: (key, value) => api.saveLocalState?.(key, value) ?? Promise.resolve(),
+    getLocalState: <T>(key: string) =>
+      api.getLocalState
+        ? callIpcWithEnvelope<T | null>(() => api.getLocalState!<T>(key))
+        : Promise.resolve(null),
+    saveLocalState: (key, value) =>
+      api.saveLocalState
+        ? callIpcWithEnvelope(() => api.saveLocalState!(key, value))
+        : Promise.resolve(),
   };
 }

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { AppError, toAppError, type AppErrorCode } from './errors';
 import { idbGetValue, idbSetValue } from './localDeviceStore';
 import {
   assertCanDeleteUsuario,
@@ -9,7 +10,6 @@ import {
   generateCompactBarcode,
   generateUniqueFolio,
   generateVoucherCode,
-  humanizePosError,
   normalizeMultilineText,
   prepareUsuarioSave,
   roundMoney,
@@ -59,6 +59,17 @@ export class SupabasePosRepository implements PosRepository {
     private readonly hardware: WebHardwareCallbacks = {}
   ) {}
 
+  private fail(err: unknown, overrideCodeIfMissing?: AppErrorCode): never {
+    if (err && !(err instanceof AppError)) {
+      console.error('[SupabasePosRepo]', err);
+    }
+    const appErr = toAppError(err);
+    if (appErr.code === 'ERR_GENERIC_000' && overrideCodeIfMissing) {
+      throw new AppError(overrideCodeIfMissing, { technical: appErr.technical });
+    }
+    throw appErr;
+  }
+
   private mapUsuario(row: Record<string, unknown>): Usuario {
     return {
       ...(row as unknown as Usuario),
@@ -82,7 +93,10 @@ export class SupabasePosRepository implements PosRepository {
       .single();
 
     if (error || !data) {
-      throw new Error('Usuario o PIN incorrecto. Verifica que elegiste tu perfil y vuelve a escribir tu clave.');
+      if (error) console.error('[SupabasePosRepo:loginWithPin]', error);
+      const netCheck = toAppError(error);
+      if (netCheck.code === 'ERR_SYNC_001') throw netCheck;
+      throw new AppError('ERR_USER_001');
     }
     const now = new Date().toISOString();
     await this.client.from('usuarios').update({ ultimo_acceso: now }).eq('id', data.id);
@@ -96,7 +110,7 @@ export class SupabasePosRepository implements PosRepository {
       .order('es_protegido', { ascending: false })
       .order('activo', { ascending: false })
       .order('nombre');
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error, 'ERR_SYNC_002');
     return ((data ?? []) as Record<string, unknown>[]).map((r) => this.mapUsuario(r));
   }
 
@@ -106,7 +120,7 @@ export class SupabasePosRepository implements PosRepository {
       crypto.randomUUID()
     );
     const { data, error } = await this.client.from('usuarios').upsert(prepared).select().single();
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error, 'ERR_SYNC_002');
     return this.mapUsuario(data as Record<string, unknown>);
   }
 
@@ -136,7 +150,7 @@ export class SupabasePosRepository implements PosRepository {
         .from('usuarios')
         .update({ activo: false, updated_at: new Date().toISOString() })
         .eq('id', target.id);
-      if (error) throw new Error(error.message);
+      if (error) this.fail(error, 'ERR_SYNC_002');
       return {
         mode: 'DEACTIVATED',
         message: `${target.nombre} tiene ventas, turnos o pedidos en el historial; se suspendió para proteger los recibos y ya no aparece en el login.`,
@@ -144,7 +158,7 @@ export class SupabasePosRepository implements PosRepository {
     }
 
     const { error } = await this.client.from('usuarios').delete().eq('id', target.id);
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error, 'ERR_SYNC_002');
     return {
       mode: 'DELETED',
       message: `${target.nombre} fue eliminado permanentemente.`,
@@ -172,8 +186,12 @@ export class SupabasePosRepository implements PosRepository {
       .select('*')
       .eq('id', 'default')
       .single();
-    if (error || !data) {
-      throw new Error(error?.message ?? 'No se pudo cargar la configuración de la tienda.');
+    if (error) this.fail(error, 'ERR_SYNC_002');
+    if (!data) {
+      throw new AppError('ERR_SYNC_002', {
+        message: 'No se pudo cargar la configuración de la tienda.',
+        hint: 'Verifica tu conexión a internet o revisa si la tabla tienda_config está inicializada.',
+      });
     }
     const cfg = data as TiendaConfig;
     return {
@@ -193,7 +211,7 @@ export class SupabasePosRepository implements PosRepository {
       .eq('id', 'default')
       .select()
       .single();
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error, 'ERR_SYNC_002');
     const cfg = data as TiendaConfig;
     return {
       ...cfg,
@@ -207,7 +225,7 @@ export class SupabasePosRepository implements PosRepository {
       .select('*')
       .eq('activo', true)
       .order('nombre');
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error, 'ERR_SYNC_002');
     return (data ?? []) as Categoria[];
   }
 
@@ -223,7 +241,7 @@ export class SupabasePosRepository implements PosRepository {
       })
       .select()
       .single();
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error, 'ERR_STOCK_004');
     return data as Categoria;
   }
 
@@ -251,7 +269,7 @@ export class SupabasePosRepository implements PosRepository {
     }
 
     const { data, error } = await q;
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error);
 
     return (data ?? []).map((row: Record<string, unknown>) => ({
       ...(row as unknown as Producto),
@@ -298,7 +316,7 @@ export class SupabasePosRepository implements PosRepository {
     };
 
     const { data, error } = await this.client.from('productos').upsert(payload).select().single();
-    if (error) throw new Error(humanizePosError(error, 'No se pudo guardar la prenda.'));
+    if (error) this.fail(error);
     return data as Producto;
   }
 
@@ -361,7 +379,7 @@ export class SupabasePosRepository implements PosRepository {
     }
 
     const { data, error } = await this.client.from('productos').insert(rows).select();
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error);
     return (data ?? []) as Producto[];
   }
 
@@ -376,7 +394,8 @@ export class SupabasePosRepository implements PosRepository {
       .select('*')
       .eq('id', productoId)
       .single();
-    if (fetchErr || !prod) throw new Error('Producto no encontrado.');
+    if (fetchErr) this.fail(fetchErr, 'ERR_STOCK_003');
+    if (!prod) throw new AppError('ERR_STOCK_003');
 
     const nuevoTotal = Math.max(0, (prod.stock_total as number) + delta);
     const { data: updated, error: updErr } = await this.client
@@ -385,7 +404,7 @@ export class SupabasePosRepository implements PosRepository {
       .eq('id', productoId)
       .select()
       .single();
-    if (updErr) throw new Error(updErr.message);
+    if (updErr) this.fail(updErr);
 
     await this.client.from('movimientos_inventario').insert({
       id: crypto.randomUUID(),
@@ -407,7 +426,7 @@ export class SupabasePosRepository implements PosRepository {
       q = q.or(`nombre.ilike.%${t}%,usuario_tiktok.ilike.%${t}%,whatsapp.ilike.%${t}%`);
     }
     const { data, error } = await q;
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error);
     return (data ?? []) as Cliente[];
   }
 
@@ -424,7 +443,7 @@ export class SupabasePosRepository implements PosRepository {
       updated_at: now,
     };
     const { data, error } = await this.client.from('clientes').upsert(payload).select().single();
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error);
     return data as Cliente;
   }
 
@@ -452,7 +471,7 @@ export class SupabasePosRepository implements PosRepository {
       estado: 'ABIERTO',
     };
     const { data, error } = await this.client.from('turnos_caja').insert(payload).select().single();
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error);
     return data as TurnoCaja;
   }
 
@@ -470,7 +489,8 @@ export class SupabasePosRepository implements PosRepository {
       .select('*')
       .eq('id', turnoId)
       .single();
-    if (fetchErr || !turno) throw new Error('Turno no encontrado.');
+    if (fetchErr) this.fail(fetchErr, 'ERR_CAJA_001');
+    if (!turno) throw new AppError('ERR_CAJA_001');
 
     const variance = calculateCuadreVariance(turno as TurnoCaja, conteo);
     const { data: closed, error } = await this.client
@@ -488,7 +508,7 @@ export class SupabasePosRepository implements PosRepository {
       .select()
       .single();
 
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error);
     return closed as TurnoCaja;
   }
 
@@ -556,7 +576,7 @@ export class SupabasePosRepository implements PosRepository {
       p_items: itemsPayload,
       p_strict_stock: true,
     });
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error);
 
     return {
       ...ventaPayload,
@@ -584,7 +604,7 @@ export class SupabasePosRepository implements PosRepository {
     if (filtros?.fecha_hasta) q = q.lte('created_at', filtros.fecha_hasta);
 
     const { data, error } = await q;
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error);
 
     return (data ?? []).map((row: Record<string, unknown>) => ({
       ...(row as unknown as Venta),
@@ -616,7 +636,7 @@ export class SupabasePosRepository implements PosRepository {
       p_admin_id: adminId,
       p_motivo: motivo,
     });
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error);
 
     const { data } = await this.client
       .from('ventas')
@@ -632,11 +652,14 @@ export class SupabasePosRepository implements PosRepository {
       .select('*, venta_items(*)')
       .eq('id', input.venta_original_id)
       .single();
-    if (venta.error || !venta.data) {
-      throw new Error('No encontramos ese ticket. Revisa el código en el recibo o en Cuadre → Tickets Recientes.');
+    if (venta.error) this.fail(venta.error, 'ERR_TICKET_001');
+    if (!venta.data) {
+      throw new AppError('ERR_TICKET_001');
     }
     if (venta.data.estado === 'ANULADA') {
-      throw new Error('No se puede devolver una prenda de una venta anulada. Busca un ticket cobrado vigente.');
+      throw new AppError('ERR_TICKET_002', {
+        message: 'No se puede devolver una prenda de una venta anulada.',
+      });
     }
 
     const item = (
@@ -646,11 +669,16 @@ export class SupabasePosRepository implements PosRepository {
         precio_unitario: number;
       }>
     ).find((i) => i.producto_id === input.producto_id);
-    if (!item) throw new Error('Esa prenda no pertenece a este ticket. Selecciona una de la lista.');
+    if (!item) {
+      throw new AppError('ERR_TICKET_003', {
+        message: 'Esa prenda no pertenece a este ticket.',
+      });
+    }
     if (input.cantidad > item.cantidad) {
-      throw new Error(
-        `Solo se vendieron ${item.cantidad} unidad(es) en este ticket. Baja la cantidad a ${item.cantidad} o menos.`
-      );
+      throw new AppError('ERR_TICKET_003', {
+        message: `Solo se vendieron ${item.cantidad} unidad(es) en este ticket.`,
+        hint: `Baja la cantidad a ${item.cantidad} o menos para continuar.`,
+      });
     }
 
     const montoCredito = roundMoney(item.precio_unitario * input.cantidad);
@@ -668,7 +696,7 @@ export class SupabasePosRepository implements PosRepository {
     };
 
     const { error } = await this.client.from('devoluciones_vales').insert(vale);
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error);
 
     await this.ajustarStock(
       input.producto_id,
@@ -698,7 +726,7 @@ export class SupabasePosRepository implements PosRepository {
 
     if (estadoEnvio) q = q.eq('estado_envio', estadoEnvio);
     const { data, error } = await q;
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error);
 
     return (data ?? []).map((row: Record<string, unknown>) => ({
       ...(row as unknown as PedidoTiktok),
@@ -754,7 +782,7 @@ export class SupabasePosRepository implements PosRepository {
       p_pedido: pedidoPayload,
       p_items: itemsPayload,
     });
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error);
 
     return {
       ...pedidoPayload,
@@ -780,7 +808,7 @@ export class SupabasePosRepository implements PosRepository {
       .eq('id', pedidoId)
       .select('*, clientes(*), pedido_items(*)')
       .single();
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error, 'ERR_TICKET_004');
     const row = data as Record<string, unknown>;
     return {
       ...(row as unknown as PedidoTiktok),
@@ -794,10 +822,10 @@ export class SupabasePosRepository implements PosRepository {
       p_pedido_id: pedidoId,
       p_usuario_id: usuarioId,
     });
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error, 'ERR_TICKET_005');
     const list = await this.listPedidos();
     const found = list.find((p) => p.id === pedidoId);
-    if (!found) throw new Error('Pedido no encontrado tras cancelar.');
+    if (!found) throw new AppError('ERR_TICKET_004');
     return found;
   }
 
@@ -815,7 +843,7 @@ export class SupabasePosRepository implements PosRepository {
       p_metodo_pago: metodoPago,
       p_referencia: referencia ?? null,
     });
-    if (error) throw new Error(error.message);
+    if (error) this.fail(error, 'ERR_TICKET_005');
     const raw = data as { pedido: { id: string }; venta: { numero_ticket: string } };
     const pedidos = await this.listPedidos();
     const enrichedPedido = pedidos.find((p) => p.id === raw.pedido.id);
@@ -942,7 +970,7 @@ export class SupabasePosRepository implements PosRepository {
   }
 
   async abrirGaveta(): Promise<void> {
-    throw new Error('La apertura directa de gaveta RJ11 solo está disponible en la PC de Windows.');
+    throw new AppError('ERR_PRINT_002');
   }
 
   async checkForUpdates() {

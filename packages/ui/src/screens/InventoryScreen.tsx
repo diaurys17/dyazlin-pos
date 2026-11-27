@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Grid3X3, Layers, Plus, Printer, Search, Shirt, Tag, X } from 'lucide-react';
 import {
+  AppError,
   canPerformAction,
   formatRD,
   generateCompactBarcode,
+  HELP_TEXTS,
   type Categoria,
   type EtiquetaPrintItem,
   type PosRepository,
@@ -11,6 +13,7 @@ import {
   type Usuario,
 } from '@yazlin/shared';
 import { BarcodePreview } from '../components/BarcodePreview';
+import { buildToastPayload, UiToastBanner, type UiToastState } from '../components/ErrorNotice';
 import { HelpTooltip } from '../components/HelpTooltip';
 
 interface InventoryScreenProps {
@@ -79,11 +82,11 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
   const [newCatName, setNewCatName] = useState('');
   const [newCatPrefix, setNewCatPrefix] = useState('');
 
-  const [toast, setToast] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const [toast, setToast] = useState<UiToastState>(null);
   const [busy, setBusy] = useState(false);
 
-  const showToast = (type: 'ok' | 'err', msg: string) => {
-    setToast({ type, msg });
+  const showToast = (type: 'ok' | 'err', msgOrErr: unknown) => {
+    setToast(buildToastPayload(type, msgOrErr));
     setTimeout(() => setToast(null), 4000);
   };
 
@@ -165,7 +168,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
       await loadData();
       showToast('ok', `Prenda "${saved.nombre}" guardada (${saved.codigo_barras}).`);
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Error guardando prenda');
+      showToast('err', err);
     } finally {
       setBusy(false);
     }
@@ -201,7 +204,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
       }));
       setPrintModalItems(toPrint);
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Error creando lote');
+      showToast('err', err);
     } finally {
       setBusy(false);
     }
@@ -217,7 +220,13 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
       }
     }
     if (combos.length === 0) {
-      showToast('err', 'Ingresa al menos una cantidad mayor a 0 en la cuadrícula.');
+      showToast(
+        'err',
+        new AppError('ERR_STOCK_001', {
+          message: 'Ingresa al menos una cantidad mayor a 0 en la cuadrícula.',
+          hint: 'Escribe 1 o más piezas en alguna talla y color.',
+        })
+      );
       return;
     }
 
@@ -261,7 +270,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
         }))
       );
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Error creando matriz');
+      showToast('err', err);
     } finally {
       setBusy(false);
     }
@@ -275,7 +284,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
       showToast('ok', 'Etiquetas enviadas a la impresora de stickers (1.25" × 1.00").');
       setPrintModalItems(null);
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Error imprimiendo stickers');
+      showToast('err', err);
     } finally {
       setBusy(false);
     }
@@ -293,7 +302,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
       await loadData();
       showToast('ok', `Categoría "${cat.nombre}" (${cat.prefijo_sku}) agregada.`);
     } catch (err) {
-      showToast('err', err instanceof Error ? err.message : 'Error creando categoría');
+      showToast('err', err);
     } finally {
       setBusy(false);
     }
@@ -332,10 +341,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
               >
                 <Grid3X3 className="h-4 w-4 text-[#C5A059]" /> Matriz Tallas × Colores
               </button>
-              <HelpTooltip
-                title="Matriz Tallas × Colores"
-                text="Crea todas las combinaciones de tallas y colores de un mismo modelo en un solo cuadro e imprime sus stickers juntos."
-              />
+              <HelpTooltip {...HELP_TEXTS.inventory.matrixButton} />
             </div>
             <div className="flex items-center gap-1">
               <button
@@ -348,10 +354,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
               >
                 <Layers className="h-4 w-4 text-[#C5A059]" /> Lote / Paca Rápido
               </button>
-              <HelpTooltip
-                title="Ingreso por Lote o Paca"
-                text="Ideal cuando llega mercancía nueva en cantidad: genera códigos únicos (para paca) o stock múltiple en segundos."
-              />
+              <HelpTooltip {...HELP_TEXTS.inventory.batchButton} />
             </div>
             <button
               type="button"
@@ -404,19 +407,13 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
               <th className="px-4 py-3 text-center">
                 <span className="inline-flex items-center justify-center gap-1">
                   TikTok Apart.
-                  <HelpTooltip
-                    title="Apartado en TikTok"
-                    text="Unidades reservadas por pedidos de TikTok Live que aún están pendientes de facturar o entregar."
-                  />
+                  <HelpTooltip {...HELP_TEXTS.inventory.tiktokReservedCol} />
                 </span>
               </th>
               <th className="px-4 py-3 text-center">
                 <span className="inline-flex items-center justify-center gap-1">
                   Disponible
-                  <HelpTooltip
-                    title="Stock Disponible"
-                    text="Cantidad libre para vender ahora mismo en tienda física o en nuevos apartados (Total menos Apartado)."
-                  />
+                  <HelpTooltip {...HELP_TEXTS.inventory.availableCol} />
                 </span>
               </th>
               <th className="px-4 py-3 text-right">Acciones</th>
@@ -709,7 +706,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
                   className="boutique-input w-full rounded-xl px-3 py-2 font-mono text-xs"
                 />
                 <p className="text-boutique-secondary mt-0.5 text-[10px]">
-                  Déjalo vacío para generar uno automático.
+                  {HELP_TEXTS.inventory.barcodeHelper}
                 </p>
               </div>
               <div>
@@ -791,10 +788,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
               <div>
                 <label className="text-boutique-secondary mb-1 flex items-center gap-1 text-[11px] font-bold">
                   Precio Por Mayor (RD$)
-                  <HelpTooltip
-                    title="Precio Por Mayor"
-                    text="Se aplica automáticamente cuando el cliente lleva el mínimo de piezas o cuando seleccionas Mayor en caja."
-                  />
+                  <HelpTooltip {...HELP_TEXTS.inventory.wholesalePrice} />
                 </label>
                 <input
                   type="number"
@@ -828,10 +822,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
                 />
                 Es pieza única / exclusiva (paca o modelo irrepetible)
               </label>
-              <HelpTooltip
-                title="Pieza Única"
-                text="Márcala cuando solo existe una unidad irrepetible (ropa de paca o modelo exclusivo)."
-              />
+              <HelpTooltip {...HELP_TEXTS.inventory.uniquePiece} />
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
@@ -1118,7 +1109,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
                 className="boutique-input w-full rounded-xl px-3 py-2 font-mono text-xs uppercase"
               />
               <p className="text-boutique-secondary mt-1 text-[10px]">
-                Letras iniciales para los códigos de barra automáticos (ej. ZAP00015).
+                {HELP_TEXTS.inventory.prefixHelper}
               </p>
             </div>
             <button type="submit" disabled={busy} className="btn-gold w-full rounded-xl py-2.5 text-xs font-black">
@@ -1128,15 +1119,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
         </div>
       )}
 
-      {toast && (
-        <div
-          className={`fixed bottom-5 right-5 z-50 rounded-xl px-4 py-3 text-xs font-bold text-white shadow-xl ${
-            toast.type === 'ok' ? 'bg-emerald-700' : 'bg-rose-700'
-          }`}
-        >
-          {toast.msg}
-        </div>
-      )}
+      <UiToastBanner toast={toast} />
     </div>
   );
 }

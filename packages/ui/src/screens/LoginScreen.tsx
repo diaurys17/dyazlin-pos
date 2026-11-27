@@ -1,7 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Lock, RefreshCw, Search, Shield, UserCheck } from 'lucide-react';
-import { ROLE_LABELS, type PosRepository, type TiendaConfig, type Usuario } from '@yazlin/shared';
+import {
+  AppError,
+  HELP_TEXTS,
+  ROLE_LABELS,
+  type PosRepository,
+  type PublicAppError,
+  type TiendaConfig,
+  type Usuario,
+} from '@yazlin/shared';
 import { BrandLogo } from '../components/BrandLogo';
+import { InlineErrorBox, toUiErrorInfo } from '../components/ErrorNotice';
 
 interface LoginScreenProps {
   repo: PosRepository;
@@ -14,7 +23,7 @@ export function LoginScreen({ repo, config, onLoggedIn }: LoginScreenProps) {
   const [selectedUsername, setSelectedUsername] = useState('');
   const [filter, setFilter] = useState('');
   const [pin, setPin] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<PublicAppError | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -43,7 +52,11 @@ export function LoginScreen({ repo, config, onLoggedIn }: LoginScreenProps) {
   const handleLogin = async (e?: FormEvent) => {
     e?.preventDefault();
     if (!selectedUsername.trim() || !pin.trim()) {
-      setError('Selecciona tu perfil e ingresa tu PIN.');
+      setError(
+        new AppError('ERR_USER_001', {
+          message: 'Selecciona tu perfil e ingresa tu PIN.',
+        }).toPublicError()
+      );
       return;
     }
     setError(null);
@@ -52,7 +65,7 @@ export function LoginScreen({ repo, config, onLoggedIn }: LoginScreenProps) {
       const user = await repo.loginWithPin(selectedUsername, pin);
       onLoggedIn(user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Credenciales inválidas');
+      setError(toUiErrorInfo(err));
       setPin('');
     } finally {
       setLoading(false);
@@ -185,7 +198,7 @@ export function LoginScreen({ repo, config, onLoggedIn }: LoginScreenProps) {
               className="boutique-input w-full rounded-xl px-4 py-3 text-center text-2xl font-black tracking-[0.5em]"
             />
             <p className="text-boutique-secondary mt-1 text-center text-[10px]">
-              Elige tu perfil arriba, digita tu PIN de 4 a 6 números y presiona Enter.
+              {HELP_TEXTS.login.pinHelper}
             </p>
           </div>
 
@@ -206,11 +219,7 @@ export function LoginScreen({ repo, config, onLoggedIn }: LoginScreenProps) {
             ))}
           </div>
 
-          {error && (
-            <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-center text-xs font-semibold text-rose-800">
-              {error}
-            </div>
-          )}
+          <InlineErrorBox error={error} centered />
 
           <button
             type="submit"
