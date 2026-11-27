@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Calculator,
@@ -27,6 +27,7 @@ import {
   type Usuario,
 } from '@yazlin/shared';
 import { BrandLogo } from './components/BrandLogo';
+import { CommandPaletteModal, type CommandPaletteItem } from './components/CommandPaletteModal';
 import { HelpTooltip } from './components/HelpTooltip';
 import { ShortcutsHelpModal } from './components/ShortcutsHelpModal';
 import { PosDraftProvider, usePosDraft } from './context/PosDraftContext';
@@ -100,6 +101,10 @@ function PosAppShellInner({
   const [turnoActivo, setTurnoActivo] = useState<TurnoCaja | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>(defaultTab ?? 'POS');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const hasSession = Boolean(user && config);
+  const sessionStateRef = useRef({ hasSession, paletteOpen });
+  sessionStateRef.current = { hasSession, paletteOpen };
   const [theme, setTheme] = useState<'boutique' | 'gala'>(() =>
     typeof localStorage !== 'undefined' && localStorage.getItem(THEME_STORAGE_KEY) === 'gala'
       ? 'gala'
@@ -148,12 +153,21 @@ function PosAppShellInner({
     const onKeyDown = (e: KeyboardEvent) => {
       preventDefaultIfPosShortcut(e);
 
+      if (matchesShortcut(e, 'OPEN_COMMAND_PALETTE')) {
+        if (!sessionStateRef.current.hasSession) return;
+        setShortcutsOpen(false);
+        setPaletteOpen((prev) => !prev);
+        return;
+      }
+
       if (matchesShortcut(e, 'TOGGLE_HELP')) {
+        setPaletteOpen(false);
         setShortcutsOpen((prev) => !prev);
         return;
       }
 
       if (matchesShortcut(e, 'OPEN_SHORTCUTS_SHEET')) {
+        if (sessionStateRef.current.paletteOpen) return;
         e.preventDefault();
         setShortcutsOpen(true);
       }
@@ -161,6 +175,90 @@ function PosAppShellInner({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  const canOpenAdminArea = user
+    ? canPerformAction(user, 'VER_REPORTES_FINANCIEROS') ||
+      canPerformAction(user, 'GESTIONAR_USUARIOS') ||
+      canPerformAction(user, 'CONFIGURAR_SISTEMA')
+    : false;
+
+  const navItems: Array<{ id: TabId; label: string; icon: typeof ShoppingCart; show: boolean }> = [
+    { id: 'POS', label: 'Caja', icon: ShoppingCart, show: true },
+    { id: 'TIKTOK', label: 'TikTok & Envíos', icon: Video, show: true },
+    { id: 'INVENTARIO', label: 'Ropa & Matriz', icon: Shirt, show: true },
+    { id: 'CLIENTAS', label: 'Clientas VIP', icon: Users, show: true },
+    { id: 'DEVOLUCIONES', label: 'Cambios / Vales', icon: RefreshCcw, show: true },
+    { id: 'CAJA', label: 'Cuadre', icon: Calculator, show: true },
+    {
+      id: 'REPORTES',
+      label: user && canPerformAction(user, 'VER_REPORTES_FINANCIEROS') ? 'Admin / Ajustes' : 'Usuarios / Ajustes',
+      icon: BarChart3,
+      show: canOpenAdminArea,
+    },
+  ];
+
+  const paletteItems = useMemo<CommandPaletteItem[]>(() => {
+    if (!hasSession) return [];
+    const tabKeywords: Record<TabId, string[]> = {
+      POS: ['pos', 'venta', 'facturar', 'cobrar', 'carrito'],
+      TIKTOK: ['tiktok', 'pedidos', 'envios', 'apartados', 'paqueteria'],
+      INVENTARIO: ['inventario', 'stock', 'prendas', 'matriz', 'etiquetas', 'stickers'],
+      CLIENTAS: ['clientes', 'clientas', 'vip', 'whatsapp'],
+      DEVOLUCIONES: ['cambios', 'devoluciones', 'vales', 'nota credito', 'talla'],
+      CAJA: ['cuadre', 'cierre', 'turno', 'arqueo', 'tickets'],
+      REPORTES: ['admin', 'ajustes', 'reportes', 'usuarios', 'impresora', 'configuracion'],
+    };
+
+    const tabEntries: CommandPaletteItem[] = navItems
+      .filter((n) => n.show)
+      .map(({ id, label, icon }) => ({
+        id: `nav-${id}`,
+        label,
+        description: `Ir a la pantalla ${label}`,
+        category: 'Pantallas',
+        keywords: tabKeywords[id],
+        icon,
+        active: activeTab === id,
+        onSelect: () => setActiveTab(id),
+      }));
+
+    const quickActions: CommandPaletteItem[] = [
+      {
+        id: 'action-theme',
+        label: theme === 'boutique' ? 'Cambiar a modo Oscuro (Gala)' : 'Cambiar a modo Claro (Boutique)',
+        description: 'Alterna entre apariencia clara y oscura',
+        category: 'Acciones',
+        keywords: ['tema', 'claro', 'oscuro', 'gala', 'modo', 'color'],
+        icon: theme === 'boutique' ? Moon : Sun,
+        onSelect: () => setTheme((prev) => (prev === 'boutique' ? 'gala' : 'boutique')),
+      },
+      {
+        id: 'action-shortcuts',
+        label: 'Atajos y Ayuda (F1)',
+        description: 'Ver guía rápida de atajos de teclado',
+        category: 'Acciones',
+        keywords: ['atajos', 'ayuda', 'teclado', 'f1', 'guia'],
+        icon: HelpCircle,
+        shortcutHint: 'F1',
+        onSelect: () => setShortcutsOpen(true),
+      },
+      {
+        id: 'action-logout',
+        label: 'Cerrar sesión (Salir)',
+        description: 'Volver a la pantalla de selección de usuario',
+        category: 'Acciones',
+        keywords: ['salir', 'cerrar sesion', 'logout', 'usuario', 'pin'],
+        icon: LogOut,
+        onSelect: () => {
+          setPaletteOpen(false);
+          setShortcutsOpen(false);
+          setUser(null);
+        },
+      },
+    ];
+
+    return [...tabEntries, ...quickActions];
+  }, [hasSession, navItems, activeTab, theme, setUser]);
 
   if (!user || !config) {
     return (
@@ -174,26 +272,6 @@ function PosAppShellInner({
       </>
     );
   }
-
-  const canOpenAdminArea =
-    canPerformAction(user, 'VER_REPORTES_FINANCIEROS') ||
-    canPerformAction(user, 'GESTIONAR_USUARIOS') ||
-    canPerformAction(user, 'CONFIGURAR_SISTEMA');
-
-  const navItems: Array<{ id: TabId; label: string; icon: typeof ShoppingCart; show: boolean }> = [
-    { id: 'POS', label: 'Caja', icon: ShoppingCart, show: true },
-    { id: 'TIKTOK', label: 'TikTok & Envíos', icon: Video, show: true },
-    { id: 'INVENTARIO', label: 'Ropa & Matriz', icon: Shirt, show: true },
-    { id: 'CLIENTAS', label: 'Clientas VIP', icon: Users, show: true },
-    { id: 'DEVOLUCIONES', label: 'Cambios / Vales', icon: RefreshCcw, show: true },
-    { id: 'CAJA', label: 'Cuadre', icon: Calculator, show: true },
-    {
-      id: 'REPORTES',
-      label: canPerformAction(user, 'VER_REPORTES_FINANCIEROS') ? 'Admin / Ajustes' : 'Usuarios / Ajustes',
-      icon: BarChart3,
-      show: canOpenAdminArea,
-    },
-  ];
 
   return (
     <div className="boutique-canvas flex h-screen w-screen flex-col overflow-hidden">
@@ -326,7 +404,11 @@ function PosAppShellInner({
 
           <button
             type="button"
-            onClick={() => setUser(null)}
+            onClick={() => {
+              setPaletteOpen(false);
+              setShortcutsOpen(false);
+              setUser(null);
+            }}
             className="boutique-card flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold transition hover:border-[#C5A059]"
           >
             <LogOut className="h-3.5 w-3.5 text-[#C5A059]" />
@@ -400,6 +482,11 @@ function PosAppShellInner({
           })}
       </nav>
 
+      <CommandPaletteModal
+        open={paletteOpen}
+        items={paletteItems}
+        onClose={() => setPaletteOpen(false)}
+      />
       <ShortcutsHelpModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
