@@ -7,6 +7,7 @@ export * from './components/DevDemoToolsSection';
 export * from './components/DigitalInvoiceModal';
 export * from './components/ErrorNotice';
 export * from './components/HelpTooltip';
+export * from './components/ShortcutsHelpModal';
 export * from './components/UserManagementPanel';
 export * from './screens/LoginScreen';
 export * from './screens/PosScreen';

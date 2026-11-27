@@ -4,6 +4,7 @@ import {
   Calculator,
   Cloud,
   CloudOff,
+  HelpCircle,
   LogOut,
   Moon,
   RefreshCcw,
@@ -27,6 +28,7 @@ import {
 } from '@yazlin/shared';
 import { BrandLogo } from './components/BrandLogo';
 import { HelpTooltip } from './components/HelpTooltip';
+import { ShortcutsHelpModal } from './components/ShortcutsHelpModal';
 import { PosDraftProvider, usePosDraft } from './context/PosDraftContext';
 import { LoginScreen } from './screens/LoginScreen';
 import { PosScreen } from './screens/PosScreen';
@@ -97,6 +99,7 @@ function PosAppShellInner({
   const [config, setConfig] = useState<TiendaConfig | null>(null);
   const [turnoActivo, setTurnoActivo] = useState<TurnoCaja | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>(defaultTab ?? 'POS');
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [theme, setTheme] = useState<'boutique' | 'gala'>(() =>
     typeof localStorage !== 'undefined' && localStorage.getItem(THEME_STORAGE_KEY) === 'gala'
       ? 'gala'
@@ -144,6 +147,16 @@ function PosAppShellInner({
     if (typeof window === 'undefined') return;
     const onKeyDown = (e: KeyboardEvent) => {
       preventDefaultIfPosShortcut(e);
+
+      if (matchesShortcut(e, 'TOGGLE_HELP')) {
+        setShortcutsOpen((prev) => !prev);
+        return;
+      }
+
+      if (matchesShortcut(e, 'OPEN_SHORTCUTS_SHEET')) {
+        e.preventDefault();
+        setShortcutsOpen(true);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -151,11 +164,14 @@ function PosAppShellInner({
 
   if (!user || !config) {
     return (
-      <LoginScreen
-        repo={repo}
-        config={config}
-        onLoggedIn={(loggedUser) => setUser(loggedUser)}
-      />
+      <>
+        <LoginScreen
+          repo={repo}
+          config={config}
+          onLoggedIn={(loggedUser) => setUser(loggedUser)}
+        />
+        <ShortcutsHelpModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      </>
     );
   }
 
@@ -239,6 +255,23 @@ function PosAppShellInner({
         </nav>
 
         <div className="flex items-center gap-2">
+          {/* Botón (?) Atajos y Ayuda Rápida */}
+          <button
+            type="button"
+            onClick={() => setShortcutsOpen((prev) => !prev)}
+            title="Atajos de teclado y ayuda (F1 o ?)"
+            aria-label="Abrir atajos de teclado y ayuda (F1 o ?)"
+            aria-haspopup="dialog"
+            aria-expanded={shortcutsOpen}
+            className="boutique-muted flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition hover:border-[#C5A059] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C5A059]/60 lg:min-h-[34px] lg:min-w-0"
+          >
+            <HelpCircle className="h-3.5 w-3.5 text-[#C5A059]" />
+            <span className="hidden xl:inline">Atajos</span>
+            <kbd className="text-gold hidden rounded border border-[#C5A059]/40 px-1 font-mono text-[10px] font-black sm:inline">
+              ?
+            </kbd>
+          </button>
+
           {/* Toggle Modo Claro / Modo Oscuro */}
           <button
             type="button"
@@ -366,6 +399,8 @@ function PosAppShellInner({
             );
           })}
       </nav>
+
+      <ShortcutsHelpModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }
