@@ -10,6 +10,7 @@
     "./helpTexts": "./src/helpTexts.ts",
     "./localDeviceStore": "./src/localDeviceStore.ts",
     "./logic": "./src/logic.ts",
+    "./shortcuts": "./src/shortcuts.ts",
     "./templates": "./src/templates.ts",
     "./supabase": "./src/supabaseClient.ts",
     "./supabaseRepo": "./src/supabaseRepo.ts"
