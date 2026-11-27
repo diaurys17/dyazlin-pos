@@ -1,4 +1,5 @@
 export * from './PosAppShell';
+export * from './context/PosDraftContext';
 export * from './components/AdminPinModal';
 export * from './components/BarcodePreview';
 export * from './components/BrandLogo';

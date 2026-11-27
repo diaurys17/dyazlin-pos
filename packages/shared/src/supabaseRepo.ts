@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { idbGetValue, idbSetValue } from './localDeviceStore';
 import {
   assertCanDeleteUsuario,
   calculateCartTotals,
@@ -953,5 +954,13 @@ export class SupabasePosRepository implements PosRepository {
 
   async installUpdateNow(): Promise<void> {
     if (typeof window !== 'undefined') window.location.reload();
+  }
+
+  async getLocalState<T>(key: string): Promise<T | null> {
+    return idbGetValue<T>(key);
+  }
+
+  async saveLocalState<T>(key: string, value: T | null): Promise<void> {
+    await idbSetValue(key, value);
   }
 }

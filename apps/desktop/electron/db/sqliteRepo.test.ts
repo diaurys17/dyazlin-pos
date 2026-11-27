@@ -322,4 +322,122 @@ describe('SqlitePosStore (Offline-First)', () => {
       })
     ).toThrow(/venta anulada/i);
   });
+
+  it('persiste el borrador del carrito y tickets en espera (F8) tras cerrar y reabrir SQLite', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yazlin-pos-draft-'));
+    tempDirs.push(dir);
+    const dbFile = join(dir, 'draft.sqlite');
+
+    const store1 = new SqlitePosStore(dbFile);
+    const prod = store1.saveProducto({
+      codigo_barras: 'DY7771',
+      nombre: 'Vestido Satinado Dorado',
+      talla: 'M',
+      es_pieza_unica: false,
+      costo_compra: 500,
+      precio_detalle: 1450,
+      precio_mayor: 1200,
+      stock_total: 4,
+    });
+
+    store1.saveLocalState('pos_draft_state', {
+      cart: [{ producto: prod, cantidad: 2, tipo_precio: 'DETALLE' }],
+      heldTickets: [
+        {
+          id: 'hold-1',
+          label: 'Ana Pérez',
+          items: [{ producto: prod, cantidad: 1, tipo_precio: 'DETALLE' }],
+          descuentoValor: 50,
+          descuentoModo: 'RD',
+          clienteId: '',
+          createdAt: '02:10 p. m.',
+        },
+      ],
+      descuentoValor: 100,
+      descuentoModo: 'RD',
+      clienteId: 'cli-1',
+      updatedAt: new Date().toISOString(),
+    });
+    store1.close();
+
+    // Reabrir nueva instancia sobre el mismo archivo
+    const store2 = new SqlitePosStore(dbFile);
+    activeStores.push(store2);
+    const restored = store2.getLocalState<{
+      cart: Array<{ cantidad: number }>;
+      heldTickets: Array<{ id: string; label: string }>;
+      descuentoValor: number;
+    }>('pos_draft_state');
+
+    expect(restored).not.toBeNull();
+    expect(restored?.cart).toHaveLength(1);
+    expect(restored?.cart[0].cantidad).toBe(2);
+    expect(restored?.heldTickets).toHaveLength(1);
+    expect(restored?.heldTickets[0].label).toBe('Ana Pérez');
+    expect(restored?.descuentoValor).toBe(100);
+  });
+
+  it('limpia el carrito activo del borrador tras cobrar (cobrar → reiniciar → borrador vacío) conservando F8', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yazlin-pos-clear-draft-'));
+    tempDirs.push(dir);
+    const dbFile = join(dir, 'sale-clear.sqlite');
+
+    const store1 = new SqlitePosStore(dbFile);
+    const admin = store1.loginWithPin('duena', '1234');
+    const prod = store1.saveProducto({
+      codigo_barras: 'DY8801',
+      nombre: 'Blusa Seda Vino',
+      talla: 'M',
+      es_pieza_unica: false,
+      costo_compra: 400,
+      precio_detalle: 950,
+      precio_mayor: 800,
+      stock_total: 6,
+    });
+
+    store1.saveLocalState('pos_draft_state', {
+      cart: [{ producto: prod, cantidad: 2, tipo_precio: 'DETALLE' }],
+      heldTickets: [
+        {
+          id: 'hold-keep',
+          label: 'Carmen',
+          items: [{ producto: prod, cantidad: 1, tipo_precio: 'DETALLE' }],
+          descuentoValor: 0,
+          descuentoModo: 'RD',
+          clienteId: '',
+          createdAt: '03:00 p. m.',
+        },
+      ],
+      descuentoValor: 50,
+      descuentoModo: 'RD',
+      clienteId: 'cli-x',
+      ownerUserId: admin.id,
+      updatedAt: new Date().toISOString(),
+    });
+
+    // Cobrar venta física dentro de tienda
+    store1.crearVenta({
+      canal: 'TIENDA_FISICA',
+      usuario_id: admin.id,
+      items: [{ producto: prod, cantidad: 2, tipo_precio: 'DETALLE' }],
+      metodo_pago: 'EFECTIVO',
+    });
+    store1.close();
+
+    // Reiniciar tienda y verificar que el carrito activo esté vacío y F8 siga intacto
+    const store2 = new SqlitePosStore(dbFile);
+    activeStores.push(store2);
+    const afterReboot = store2.getLocalState<{
+      cart: unknown[];
+      heldTickets: Array<{ id: string }>;
+      descuentoValor: number;
+      clienteId: string;
+    }>('pos_draft_state');
+
+    expect(afterReboot?.cart).toEqual([]);
+    expect(afterReboot?.descuentoValor).toBe(0);
+    expect(afterReboot?.clienteId).toBe('');
+    expect(afterReboot?.heldTickets).toHaveLength(1);
+    expect(afterReboot?.heldTickets[0].id).toBe('hold-keep');
+  });
 });

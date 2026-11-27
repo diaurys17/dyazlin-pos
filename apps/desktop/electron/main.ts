@@ -183,6 +183,11 @@ function registerIpcHandlers(): void {
       autoUpdater.quitAndInstall();
     }
   });
+
+  ipcMain.handle('pos:getLocalState', (_e, key: string) => store.getLocalState(key));
+  ipcMain.handle('pos:saveLocalState', (_e, key: string, value: unknown) =>
+    store.saveLocalState(key, value)
+  );
 }
 
 app.whenReady().then(() => {

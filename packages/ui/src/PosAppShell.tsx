@@ -24,6 +24,7 @@ import {
 } from '@yazlin/shared';
 import { BrandLogo } from './components/BrandLogo';
 import { HelpTooltip } from './components/HelpTooltip';
+import { PosDraftProvider, usePosDraft } from './context/PosDraftContext';
 import { LoginScreen } from './screens/LoginScreen';
 import { PosScreen } from './screens/PosScreen';
 import { TiktokOrdersScreen } from './screens/TiktokOrdersScreen';
@@ -50,8 +51,30 @@ interface PosAppShellProps {
 const THEME_STORAGE_KEY = 'yazlin_theme_mode';
 
 export function PosAppShell({ repo, defaultTab }: PosAppShellProps) {
-  const [config, setConfig] = useState<TiendaConfig | null>(null);
   const [user, setUser] = useState<Usuario | null>(null);
+  return (
+    <PosDraftProvider repo={repo} activeUserId={user?.id ?? null}>
+      <PosAppShellInner
+        repo={repo}
+        defaultTab={defaultTab}
+        user={user}
+        setUser={setUser}
+      />
+    </PosDraftProvider>
+  );
+}
+
+function PosAppShellInner({
+  repo,
+  defaultTab,
+  user,
+  setUser,
+}: PosAppShellProps & {
+  user: Usuario | null;
+  setUser: (user: Usuario | null) => void;
+}) {
+  const { cart, heldTickets } = usePosDraft();
+  const [config, setConfig] = useState<TiendaConfig | null>(null);
   const [turnoActivo, setTurnoActivo] = useState<TurnoCaja | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>(defaultTab ?? 'POS');
   const [theme, setTheme] = useState<'boutique' | 'gala'>(() =>
@@ -173,6 +196,14 @@ export function PosAppShell({ repo, defaultTab }: PosAppShellProps) {
                 >
                   <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#C5A059]' : ''}`} />
                   {label}
+                  {id === 'POS' && (cart.length > 0 || heldTickets.length > 0) && (
+                    <span
+                      title={`${cart.length} línea(s) en carrito • ${heldTickets.length} venta(s) en espera (F8)`}
+                      className="rounded-full bg-[#C5A059] px-1.5 py-0.5 text-[10px] font-black leading-none text-[#1F1E1C]"
+                    >
+                      {heldTickets.length > 0 ? `F8:${heldTickets.length}` : cart.length}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -290,11 +321,17 @@ export function PosAppShell({ repo, defaultTab }: PosAppShellProps) {
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] font-bold ${
+                className={`relative flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] font-bold ${
                   active ? 'text-[#C5A059]' : 'text-boutique-secondary'
                 }`}
               >
                 <Icon className="h-4 w-4" />
+                {id === 'POS' && (cart.length > 0 || heldTickets.length > 0) && (
+                  <span
+                    aria-label="Venta en curso o en espera"
+                    className="absolute right-1.5 top-0.5 h-2 w-2 rounded-full bg-[#C5A059]"
+                  />
+                )}
                 <span className="max-w-[58px] truncate">{label}</span>
               </button>
             );

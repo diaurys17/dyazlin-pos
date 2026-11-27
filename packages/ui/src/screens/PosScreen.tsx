@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
+  AlertTriangle,
   Banknote,
   CreditCard,
   FileText,
+  History,
   Minus,
   PauseCircle,
   PlayCircle,
@@ -15,6 +17,7 @@ import {
   TicketPercent,
   Trash2,
   Unlock,
+  X,
 } from 'lucide-react';
 import {
   calculateCartTotals,
@@ -24,6 +27,7 @@ import {
   type CartItemInput,
   type Categoria,
   type Cliente,
+  type HeldTicket,
   type MetodoPago,
   type PosRepository,
   type Producto,
@@ -36,6 +40,7 @@ import {
 import { AdminPinModal } from '../components/AdminPinModal';
 import { DigitalInvoiceModal } from '../components/DigitalInvoiceModal';
 import { HelpTooltip } from '../components/HelpTooltip';
+import { usePosDraft } from '../context/PosDraftContext';
 
 interface PosScreenProps {
   repo: PosRepository;
@@ -45,29 +50,36 @@ interface PosScreenProps {
   onTurnoChanged: (turno: TurnoCaja | null) => void;
 }
 
-interface HeldTicket {
-  id: string;
-  label: string;
-  items: CartItemInput[];
-  descuentoValor: number;
-  descuentoModo: 'RD' | 'PCT';
-  clienteId: string;
-  createdAt: string;
-}
-
 export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: PosScreenProps) {
+  const {
+    cart,
+    setCart,
+    heldTickets,
+    setHeldTickets,
+    descuentoValor,
+    setDescuentoValor,
+    descuentoModo,
+    setDescuentoModo,
+    clienteId: selectedClienteId,
+    setClienteId: setSelectedClienteId,
+    recoveryBanner,
+    reconcileWarnings,
+    clearActiveSaleDraft,
+    flushDraft,
+    recoverPendingDraft,
+    discardRecoveredDraft,
+    dismissRecoveryBanner,
+    syncCatalog,
+    dismissReconcileWarnings,
+  } = usePosDraft();
+
   const [productos, setProductos] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoria, setSelectedCategoria] = useState<string>('');
-  const [cart, setCart] = useState<CartItemInput[]>([]);
-  const [descuentoValor, setDescuentoValor] = useState(0);
-  const [descuentoModo, setDescuentoModo] = useState<'RD' | 'PCT'>('RD');
-  const [selectedClienteId, setSelectedClienteId] = useState<string>('');
 
   // Ventas en espera
-  const [heldTickets, setHeldTickets] = useState<HeldTicket[]>([]);
   const [heldModalOpen, setHeldModalOpen] = useState(false);
 
   // Pago
@@ -99,22 +111,31 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
 
   const loadCatalog = async () => {
     const [prods, cats, clis] = await Promise.all([
-      repo.listProductos({ solo_disponibles: true }),
+      repo.listProductos(),
       repo.listCategorias(),
       repo.listClientes(),
     ]);
     setProductos(prods);
     setCategorias(cats);
     setClientes(clis);
+    syncCatalog(prods);
   };
 
   useEffect(() => {
     loadCatalog().catch(console.error);
   }, [repo]);
 
+  // Flush inmediato del borrador al desmontar Caja (cambio de pestaña o cierre)
+  useEffect(() => () => flushDraft(), [flushDraft]);
+
+  const availableProducts = useMemo(
+    () => productos.filter((p) => p.stock_disponible > 0),
+    [productos]
+  );
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return productos.filter((p) => {
+    return availableProducts.filter((p) => {
       if (selectedCategoria && p.categoria_id !== selectedCategoria) return false;
       if (!q) return true;
       return (
@@ -124,7 +145,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
         p.color.toLowerCase().includes(q)
       );
     });
-  }, [productos, searchQuery, selectedCategoria]);
+  }, [availableProducts, searchQuery, selectedCategoria]);
 
   const addProductToCart = (prod: Producto) => {
     if (prod.stock_disponible <= 0) {
@@ -249,8 +270,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
     if (cart.length > 1 && typeof window !== 'undefined') {
       if (!window.confirm('¿Vaciar todas las prendas del carrito actual?')) return;
     }
-    setCart([]);
-    setDescuentoValor(0);
+    clearActiveSaleDraft();
     setEfectivoRecibido('');
     showToast('ok', 'Carrito vaciado. Listo para una nueva venta.');
     scanInputRef.current?.focus();
@@ -384,8 +404,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
       const ventaEnriched = cli ? { ...venta, cliente_nombre: cli.nombre } : venta;
 
       setLastSale(ventaEnriched);
-      setCart([]);
-      setDescuentoValor(0);
+      clearActiveSaleDraft();
       setEfectivoRecibido('');
       setReferenciaTransferencia('');
       setCodigoVale('');
@@ -531,6 +550,95 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
           </p>
         </div>
 
+        {/* Avisos no bloqueantes de recuperación y cambios de catálogo */}
+        {recoveryBanner && (
+          <div
+            role="status"
+            className="bg-gold-soft flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C5A059]/60 px-3 py-2 text-xs"
+          >
+            <div className="flex items-center gap-2">
+              <History className="h-4 w-4 shrink-0 text-[#C5A059]" />
+              {recoveryBanner.mode === 'AUTO_RESTORED' ? (
+                <span>
+                  Recuperamos una venta sin terminar (<b>{recoveryBanner.ageLabel}</b>).
+                </span>
+              ) : recoveryBanner.mode === 'CONFIRM_STALE' ? (
+                <span>
+                  Hay una venta guardada <b>{recoveryBanner.ageLabel}</b> (más de 12 h sin terminar).
+                </span>
+              ) : (
+                <span>
+                  Hay una venta sin terminar guardada por <b>otro usuario</b> ({recoveryBanner.ageLabel}).
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {recoveryBanner.mode === 'AUTO_RESTORED' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={discardRecoveredDraft}
+                    className="font-bold text-rose-700 underline-offset-2 hover:underline"
+                  >
+                    Descartar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={dismissRecoveryBanner}
+                    aria-label="Cerrar aviso"
+                    className="text-boutique-secondary rounded p-0.5 hover:opacity-75"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={recoverPendingDraft}
+                    className="btn-gold rounded-lg px-2.5 py-1 text-[11px] font-black"
+                  >
+                    Recuperar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={discardRecoveredDraft}
+                    className="boutique-card rounded-lg px-2.5 py-1 text-[11px] font-bold text-rose-700"
+                  >
+                    Descartar
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {reconcileWarnings.length > 0 && (
+          <div
+            role="status"
+            className="flex items-start justify-between gap-2 rounded-xl border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs"
+          >
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-1.5 font-bold text-amber-600">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                Cambios detectados en el carrito recuperado:
+              </div>
+              <ul className="list-disc space-y-0.5 pl-4 text-[11px]">
+                {reconcileWarnings.map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+            </div>
+            <button
+              type="button"
+              onClick={dismissReconcileWarnings}
+              className="boutique-card shrink-0 rounded-lg px-2 py-1 text-[11px] font-bold"
+            >
+              Entendido
+            </button>
+          </div>
+        )}
+
         {/* Categorías */}
         <div className="flex gap-2 overflow-x-auto pb-1">
           <button
@@ -542,7 +650,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
                 : 'boutique-card text-boutique-secondary hover:border-[#C5A059]'
             }`}
           >
-            Todas ({productos.length})
+            Todas ({availableProducts.length})
           </button>
           {categorias.map((c) => (
             <button

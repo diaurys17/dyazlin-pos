@@ -287,6 +287,12 @@ export class SqlitePosStore {
         last_error TEXT,
         created_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS app_local_state (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
     `);
   }
 
@@ -1159,6 +1165,35 @@ export class SqlitePosStore {
           .run(montoVale, input.vale_codigo_usado);
       }
 
+      // Si el cobro proviene de caja física, limpiar el carrito activo del borrador
+      // dentro de la misma transacción atómica (conservando ventas en espera F8).
+      if (input.canal === 'TIENDA_FISICA') {
+        const draftRow = this.db
+          .prepare(`SELECT value_json FROM app_local_state WHERE key = 'pos_draft_state'`)
+          .get() as { value_json?: string } | undefined;
+        if (draftRow?.value_json) {
+          try {
+            const parsed = JSON.parse(draftRow.value_json) as Record<string, unknown>;
+            const nextDraft = {
+              ...parsed,
+              cart: [],
+              descuentoValor: 0,
+              descuentoModo: 'RD',
+              clienteId: '',
+              ownerUserId: null,
+              updatedAt: now,
+            };
+            this.db
+              .prepare(
+                `UPDATE app_local_state SET value_json = ?, updated_at = ? WHERE key = 'pos_draft_state'`
+              )
+              .run(JSON.stringify(nextDraft), now);
+          } catch {
+            this.db.prepare(`DELETE FROM app_local_state WHERE key = 'pos_draft_state'`).run();
+          }
+        }
+      }
+
       this.db.exec('COMMIT');
     } catch (err) {
       this.db.exec('ROLLBACK');
@@ -1772,6 +1807,35 @@ export class SqlitePosStore {
     this.db
       .prepare(`UPDATE sync_queue SET attempts = attempts + 1, last_error = ? WHERE id = ?`)
       .run(errMsg.slice(0, 500), id);
+  }
+
+  getLocalState<T>(key: string): T | null {
+    const row = this.db
+      .prepare(`SELECT value_json FROM app_local_state WHERE key = ?`)
+      .get(key) as { value_json: string } | undefined;
+    if (!row?.value_json) return null;
+    try {
+      return JSON.parse(row.value_json) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  saveLocalState<T>(key: string, value: T | null): void {
+    if (value === null || value === undefined) {
+      this.db.prepare(`DELETE FROM app_local_state WHERE key = ?`).run(key);
+      return;
+    }
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO app_local_state (key, value_json, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET
+           value_json = excluded.value_json,
+           updated_at = excluded.updated_at`
+      )
+      .run(key, JSON.stringify(value), now);
   }
 
   close(): void {

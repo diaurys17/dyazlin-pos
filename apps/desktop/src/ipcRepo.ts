@@ -77,5 +77,8 @@ export function createDesktopRepository(): PosRepository {
 
     checkForUpdates: () => api.checkForUpdates(),
     installUpdateNow: () => api.installUpdateNow(),
+
+    getLocalState: (key) => api.getLocalState?.(key) ?? Promise.resolve(null),
+    saveLocalState: (key, value) => api.saveLocalState?.(key, value) ?? Promise.resolve(),
   };
 }

@@ -377,6 +377,27 @@ export interface EtiquetaPrintItem {
   copias: number;
 }
 
+export interface HeldTicket {
+  id: string;
+  label: string;
+  items: CartItemInput[];
+  descuentoValor: number;
+  descuentoModo: 'RD' | 'PCT';
+  clienteId: string;
+  createdAt: string;
+}
+
+export interface PosDraftState {
+  cart: CartItemInput[];
+  heldTickets: HeldTicket[];
+  descuentoValor: number;
+  descuentoModo: 'RD' | 'PCT';
+  clienteId: string;
+  ownerUserId: string | null;
+  draftSessionId?: string;
+  updatedAt: string;
+}
+
 export interface PosRepository {
   readonly mode: 'DESKTOP_OFFLINE_FIRST' | 'WEB_CLOUD';
 
@@ -464,4 +485,8 @@ export interface PosRepository {
   abrirGaveta(): Promise<void>;
   checkForUpdates(): Promise<{ supported: boolean; message: string; available?: boolean; version?: string }>;
   installUpdateNow(): Promise<void>;
+
+  // Estado local del equipo (borrador de carrito / F8 en disco o IndexedDB)
+  getLocalState?<T>(key: string): Promise<T | null>;
+  saveLocalState?<T>(key: string, value: T | null): Promise<void>;
 }

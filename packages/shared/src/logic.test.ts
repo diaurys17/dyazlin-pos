@@ -12,6 +12,14 @@ import {
   prepareUsuarioSave,
 } from './logic';
 import {
+  classifyDraftRecovery,
+  DRAFT_STALE_AGE_MS,
+  idbGetValue,
+  idbSetValue,
+  normalizePosDraftState,
+  reconcileDraftWithCatalog,
+} from './localDeviceStore';
+import {
   buildDigitalBoutiqueInvoiceHtml,
   buildEscPosReceipt,
   buildReceiptHtml,
@@ -291,5 +299,67 @@ describe('Lógica de negocio D\'Yazlin POS', () => {
       'ya pertenece a otra prenda'
     );
     expect(humanizePosError('', 'Error de respaldo')).toBe('Error de respaldo');
+  });
+
+  it('normaliza borrador de caja, reconcilia stock/precios con avisos y clasifica recuperación', async () => {
+    const rawDraft = normalizePosDraftState({
+      cart: [
+        { producto: sampleProduct, cantidad: 5, tipo_precio: 'DETALLE' },
+        {
+          producto: { ...sampleProduct, id: 'p-removed', nombre: 'Vestido Agotado' },
+          cantidad: 1,
+          tipo_precio: 'DETALLE',
+        },
+      ],
+      heldTickets: [
+        {
+          id: 'h1',
+          label: 'Clienta VIP',
+          items: [{ producto: sampleProduct, cantidad: 4, tipo_precio: 'DETALLE' }],
+          descuentoValor: 25,
+          descuentoModo: 'RD',
+          clienteId: '',
+          createdAt: '01:55',
+        },
+        { id: 'empty-invalid', label: 'Vacío', items: [] },
+      ],
+      descuentoValor: -10,
+      descuentoModo: 'PCT',
+      ownerUserId: 'user-a',
+    });
+
+    expect(rawDraft.cart).toHaveLength(2);
+    expect(rawDraft.heldTickets).toHaveLength(1);
+    expect(rawDraft.descuentoValor).toBe(0);
+    expect(rawDraft.ownerUserId).toBe('user-a');
+
+    const updatedCatalog: Producto[] = [
+      { ...sampleProduct, precio_detalle: 620, stock_disponible: 2 },
+    ];
+    const result = reconcileDraftWithCatalog(rawDraft, updatedCatalog);
+    expect(result.changed).toBe(true);
+    expect(result.draft.cart[0].cantidad).toBe(2);
+    expect(result.draft.heldTickets[0].items[0].cantidad).toBe(2);
+    expect(result.warnings.some((w) => w.includes('el precio cambió de RD$ 500 a RD$ 620'))).toBe(
+      true
+    );
+    expect(result.warnings.some((w) => w.includes('Vestido Agotado'))).toBe(true);
+
+    const nowMs = Date.parse('2026-11-27T12:00:00Z');
+    const freshSameUser = { ...result.draft, updatedAt: '2026-11-27T11:30:00Z' };
+    expect(classifyDraftRecovery(freshSameUser, 'user-a', nowMs).mode).toBe('AUTO_RESTORED');
+    expect(classifyDraftRecovery(freshSameUser, 'user-b', nowMs).mode).toBe('CONFIRM_OTHER_USER');
+
+    const staleDraft = {
+      ...result.draft,
+      updatedAt: new Date(nowMs - DRAFT_STALE_AGE_MS - 60_000).toISOString(),
+    };
+    expect(classifyDraftRecovery(staleDraft, 'user-a', nowMs).mode).toBe('CONFIRM_STALE');
+
+    await idbSetValue('pos_draft_test', result.draft);
+    const loaded = await idbGetValue<typeof result.draft>('pos_draft_test');
+    expect(loaded?.heldTickets[0].id).toBe('h1');
+    await idbSetValue('pos_draft_test', null);
+    expect(await idbGetValue('pos_draft_test')).toBeNull();
   });
 });
