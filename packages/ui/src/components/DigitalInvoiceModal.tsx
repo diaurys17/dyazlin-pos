@@ -10,6 +10,7 @@ import {
   type Venta,
 } from '@yazlin/shared';
 import { BrandLogo } from './BrandLogo';
+import { HelpTooltip } from './HelpTooltip';
 
 interface DigitalInvoiceModalProps {
   open: boolean;
@@ -155,7 +156,11 @@ export function DigitalInvoiceModal({ open, doc, config, repo, onClose }: Digita
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2 border-t border-[#E7DFD0] bg-white px-5 py-3">
+        <div className="flex flex-wrap items-center gap-2 border-t border-[#E7DFD0] bg-white px-5 py-3">
+          <HelpTooltip
+            title="Enviar Comprobante Digital"
+            text="Copiar Texto WhatsApp deja el resumen listo para pegarlo en el chat de la clienta. Guardar PDF genera el comprobante elegante completo."
+          />
           <button
             type="button"
             onClick={handleCopyWhatsApp}

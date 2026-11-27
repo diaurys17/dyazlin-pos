@@ -8,6 +8,7 @@ import {
   generateCompactBarcode,
   generateUniqueFolio,
   generateVoucherCode,
+  humanizePosError,
   normalizeMultilineText,
   prepareUsuarioSave,
   roundMoney,
@@ -80,7 +81,7 @@ export class SupabasePosRepository implements PosRepository {
       .single();
 
     if (error || !data) {
-      throw new Error('Usuario o PIN incorrecto.');
+      throw new Error('Usuario o PIN incorrecto. Verifica que elegiste tu perfil y vuelve a escribir tu clave.');
     }
     const now = new Date().toISOString();
     await this.client.from('usuarios').update({ ultimo_acceso: now }).eq('id', data.id);
@@ -296,7 +297,7 @@ export class SupabasePosRepository implements PosRepository {
     };
 
     const { data, error } = await this.client.from('productos').upsert(payload).select().single();
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(humanizePosError(error, 'No se pudo guardar la prenda.'));
     return data as Producto;
   }
 
@@ -630,9 +631,11 @@ export class SupabasePosRepository implements PosRepository {
       .select('*, venta_items(*)')
       .eq('id', input.venta_original_id)
       .single();
-    if (venta.error || !venta.data) throw new Error('Venta no encontrada.');
+    if (venta.error || !venta.data) {
+      throw new Error('No encontramos ese ticket. Revisa el código en el recibo o en Cuadre → Tickets Recientes.');
+    }
     if (venta.data.estado === 'ANULADA') {
-      throw new Error('No se puede devolver una prenda de una venta anulada.');
+      throw new Error('No se puede devolver una prenda de una venta anulada. Busca un ticket cobrado vigente.');
     }
 
     const item = (
@@ -642,9 +645,11 @@ export class SupabasePosRepository implements PosRepository {
         precio_unitario: number;
       }>
     ).find((i) => i.producto_id === input.producto_id);
-    if (!item) throw new Error('Producto no pertenece a esa venta.');
+    if (!item) throw new Error('Esa prenda no pertenece a este ticket. Selecciona una de la lista.');
     if (input.cantidad > item.cantidad) {
-      throw new Error(`Solo se compraron ${item.cantidad} unidad(es) en ese ticket.`);
+      throw new Error(
+        `Solo se vendieron ${item.cantidad} unidad(es) en este ticket. Baja la cantidad a ${item.cantidad} o menos.`
+      );
     }
 
     const montoCredito = roundMoney(item.precio_unitario * input.cantidad);

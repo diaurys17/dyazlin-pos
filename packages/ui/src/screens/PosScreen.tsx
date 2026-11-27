@@ -35,6 +35,7 @@ import {
 } from '@yazlin/shared';
 import { AdminPinModal } from '../components/AdminPinModal';
 import { DigitalInvoiceModal } from '../components/DigitalInvoiceModal';
+import { HelpTooltip } from '../components/HelpTooltip';
 
 interface PosScreenProps {
   repo: PosRepository;
@@ -127,7 +128,10 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
 
   const addProductToCart = (prod: Producto) => {
     if (prod.stock_disponible <= 0) {
-      showToast('err', `"${prod.nombre}" no tiene stock disponible.`);
+      showToast(
+        'err',
+        `"${prod.nombre}" no tiene unidades disponibles. Revisa si están apartadas en TikTok.`
+      );
       return;
     }
     setCart((prev) => {
@@ -135,7 +139,10 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
       if (idx >= 0) {
         const currentQty = prev[idx].cantidad;
         if (currentQty + 1 > prod.stock_disponible) {
-          showToast('err', `Solo hay ${prod.stock_disponible} disponibles de "${prod.nombre}".`);
+          showToast(
+            'err',
+            `Solo quedan ${prod.stock_disponible} unidad(es) disponibles de "${prod.nombre}".`
+          );
           return prev;
         }
         const next = [...prev];
@@ -161,7 +168,21 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
     if (filteredProducts.length === 1) {
       addProductToCart(filteredProducts[0]);
       setSearchQuery('');
+      return;
     }
+
+    if (filteredProducts.length === 0) {
+      showToast(
+        'err',
+        `No encontramos ninguna prenda con "${raw}". Verifica el código o regístrala primero en Ropa & Matriz.`
+      );
+      return;
+    }
+
+    showToast(
+      'ok',
+      `Hay ${filteredProducts.length} prendas parecidas a "${raw}". Toca la que deseas en la lista.`
+    );
   };
 
   const baseSubtotal = useMemo(
@@ -223,16 +244,34 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
     setHeldModalOpen(false);
   };
 
+  const handleClearCart = () => {
+    if (cart.length === 0) return;
+    if (cart.length > 1 && typeof window !== 'undefined') {
+      if (!window.confirm('¿Vaciar todas las prendas del carrito actual?')) return;
+    }
+    setCart([]);
+    setDescuentoValor(0);
+    setEfectivoRecibido('');
+    showToast('ok', 'Carrito vaciado. Listo para una nueva venta.');
+    scanInputRef.current?.focus();
+  };
+
   const handleSearchVale = async () => {
-    if (!codigoVale.trim()) return;
+    if (!codigoVale.trim()) {
+      showToast('err', 'Escribe el código del vale (ej. VALE-ABC123) antes de validar.');
+      return;
+    }
     const vale = await repo.buscarVale(codigoVale.trim());
     if (!vale) {
       setValeSaldoEncontrado(null);
-      showToast('err', 'Vale no encontrado o sin saldo disponible.');
+      showToast(
+        'err',
+        'No encontramos un vale activo con ese código o su saldo ya se usó completo.'
+      );
       return;
     }
     setValeSaldoEncontrado(vale.saldo_disponible);
-    showToast('ok', `Vale válido con saldo de ${formatRD(vale.saldo_disponible)}`);
+    showToast('ok', `Vale válido con saldo disponible de ${formatRD(vale.saldo_disponible)}`);
   };
 
   const handleOpenShift = async (e: FormEvent) => {
@@ -267,13 +306,28 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
     }
 
     if (metodoPago === 'EFECTIVO' && efectivoRecibido && efectivoInputNum < summary.total) {
-      showToast('err', 'El efectivo recibido es menor al total.');
+      showToast(
+        'err',
+        `El efectivo recibido es menor al total. Faltan ${formatRD(summary.total - efectivoInputNum)}.`
+      );
       return;
     }
 
-    if (metodoPago === 'VALE' && (!valeSaldoEncontrado || valeSaldoEncontrado < summary.total)) {
-      showToast('err', 'El saldo del vale no cubre el total.');
-      return;
+    if (metodoPago === 'VALE') {
+      if (valeSaldoEncontrado === null) {
+        showToast(
+          'err',
+          'Primero escribe el código del vale y toca "Validar" para comprobar su saldo.'
+        );
+        return;
+      }
+      if (valeSaldoEncontrado < summary.total) {
+        showToast(
+          'err',
+          `Al vale solo le quedan ${formatRD(valeSaldoEncontrado)} y el total es ${formatRD(summary.total)}. Usa pago Mixto o agrega la diferencia.`
+        );
+        return;
+      }
     }
 
     setBusy(true);
@@ -299,7 +353,12 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
       const mVale = metodoPago === 'VALE' ? summary.total : 0;
 
       if (metodoPago === 'MIXTO' && Math.abs(mEf + mTar + mTrans - summary.total) > 0.5) {
-        showToast('err', 'La suma del pago mixto debe ser igual al total.');
+        const sumaMixto = mEf + mTar + mTrans;
+        const dif = summary.total - sumaMixto;
+        showToast(
+          'err',
+          `El pago mixto suma ${formatRD(sumaMixto)} y debe igualar ${formatRD(summary.total)} (${dif > 0 ? `faltan ${formatRD(dif)}` : `sobran ${formatRD(Math.abs(dif))}`}).`
+        );
         setBusy(false);
         return;
       }
@@ -350,6 +409,43 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
 
   const handleCheckout = () => executeCheckout(false);
 
+  // Atajos de teclado ágiles para la caja (F2 Buscar, F8 Esperar, F9 Limpiar, F12 Cobrar)
+  const shortcutHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  shortcutHandlerRef.current = (e: KeyboardEvent) => {
+    const modalBlocking =
+      adminModal.open ||
+      heldModalOpen ||
+      Boolean(digitalInvoiceSale) ||
+      (config.cuadre_caja_obligatorio && !turnoActivo);
+
+    if (e.key === 'Escape' && heldModalOpen) {
+      setHeldModalOpen(false);
+      return;
+    }
+    if (modalBlocking) return;
+
+    if (e.key === 'F2') {
+      e.preventDefault();
+      scanInputRef.current?.focus();
+      scanInputRef.current?.select();
+    } else if (e.key === 'F8' && cart.length > 0) {
+      e.preventDefault();
+      handleHoldCurrentTicket();
+    } else if (e.key === 'F9' && cart.length > 0) {
+      e.preventDefault();
+      handleClearCart();
+    } else if (e.key === 'F12' && cart.length > 0 && !busy) {
+      e.preventDefault();
+      void executeCheckout(false);
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => shortcutHandlerRef.current(e);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return (
     <div className="flex h-full flex-col gap-4 lg:flex-row">
       {/* Modal Apertura de Turno */}
@@ -387,46 +483,53 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
 
       {/* Columna Izquierda: Buscador Inteligente y Catálogo Boutique */}
       <div className="flex flex-1 flex-col gap-3 overflow-hidden">
-        <form onSubmit={handleScanOrSearchSubmit} className="flex flex-wrap gap-2">
-          <div className="relative min-w-[220px] flex-1">
-            <Search className="text-gold absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2" />
-            <input
-              ref={scanInputRef}
-              type="text"
-              autoFocus
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Escanea código de barras o busca prenda, talla, color..."
-              className="boutique-input w-full rounded-xl py-3 pl-10 pr-4 text-sm font-medium shadow-xs"
-            />
-          </div>
+        <div className="space-y-1">
+          <form onSubmit={handleScanOrSearchSubmit} className="flex flex-wrap gap-2">
+            <div className="relative min-w-[220px] flex-1">
+              <Search className="text-gold absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2" />
+              <input
+                ref={scanInputRef}
+                type="text"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Escanea etiqueta o busca ej. Blusa M Negro (F2)..."
+                className="boutique-input w-full rounded-xl py-3 pl-10 pr-4 text-sm font-medium shadow-xs"
+              />
+            </div>
 
-          {heldTickets.length > 0 && (
+            {heldTickets.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setHeldModalOpen(true)}
+                className="bg-gold-soft flex items-center gap-1.5 rounded-xl border border-[#C5A059] px-3.5 py-2.5 text-xs font-bold"
+              >
+                <PlayCircle className="h-4 w-4" />
+                En Espera ({heldTickets.length})
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setHeldModalOpen(true)}
-              className="bg-gold-soft flex items-center gap-1.5 rounded-xl border border-[#C5A059] px-3.5 py-2.5 text-xs font-bold"
+              onClick={() => {
+                if (canPerformAction(user, 'ABRIR_GAVETA_MANUAL')) {
+                  repo.abrirGaveta().catch((e) => showToast('err', e.message));
+                } else {
+                  setAdminModal({ open: true, action: 'DRAWER' });
+                }
+              }}
+              title="Abrir caja del dinero sin registrar una venta"
+              className="boutique-card flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition hover:border-[#C5A059]"
             >
-              <PlayCircle className="h-4 w-4" />
-              En Espera ({heldTickets.length})
+              <Unlock className="h-4 w-4 text-[#C5A059]" />
+              <span className="hidden sm:inline">Gaveta</span>
             </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              if (canPerformAction(user, 'ABRIR_GAVETA_MANUAL')) {
-                repo.abrirGaveta().catch((e) => showToast('err', e.message));
-              } else {
-                setAdminModal({ open: true, action: 'DRAWER' });
-              }
-            }}
-            className="boutique-card flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition hover:border-[#C5A059]"
-          >
-            <Unlock className="h-4 w-4 text-[#C5A059]" />
-            <span className="hidden sm:inline">Gaveta</span>
-          </button>
-        </form>
+          </form>
+          <p className="text-boutique-secondary px-1 text-[11px]">
+            Escanea la etiqueta con el lector o escribe nombre, talla o color y presiona Enter (Atajo:{' '}
+            <b>F2</b>).
+          </p>
+        </div>
 
         {/* Categorías */}
         <div className="flex gap-2 overflow-x-auto pb-1">
@@ -523,14 +626,30 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
 
           <div className="flex items-center gap-1.5">
             {cart.length > 0 && (
-              <button
-                type="button"
-                onClick={handleHoldCurrentTicket}
-                title="Poner venta en espera"
-                className="boutique-muted flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold hover:border-[#C5A059]"
-              >
-                <PauseCircle className="h-3.5 w-3.5 text-[#C5A059]" /> Esperar
-              </button>
+              <>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={handleHoldCurrentTicket}
+                    title="Poner venta en espera (F8)"
+                    className="boutique-muted flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold hover:border-[#C5A059]"
+                  >
+                    <PauseCircle className="h-3.5 w-3.5 text-[#C5A059]" /> Esperar (F8)
+                  </button>
+                  <HelpTooltip
+                    title="Venta en Espera"
+                    text="Pausa esta venta sin perder las prendas si la clienta quiere seguir viendo ropa mientras cobras a otra persona."
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleClearCart}
+                  title="Vaciar prendas del carrito (F9)"
+                  className="rounded-lg bg-rose-500/10 px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-500/20"
+                >
+                  Limpiar (F9)
+                </button>
+              </>
             )}
             {lastSale && (
               <>
@@ -615,6 +734,12 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
                     </div>
 
                     <div className="flex items-center gap-1">
+                      {idx === 0 && (
+                        <HelpTooltip
+                          title="Tarifa Detalle / Mayor"
+                          text="Detalle es el precio normal. Mayor se aplica automáticamente al llevar el mínimo de piezas o cuando lo eliges aquí."
+                        />
+                      )}
                       {(['DETALLE', 'MAYOR'] as TipoPrecio[]).map((tier) => {
                         const active = (computed?.tipo_precio ?? item.tipo_precio) === tier;
                         return (
@@ -667,7 +792,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
               ))}
             </select>
 
-            <div className="flex gap-1">
+            <div className="flex items-center gap-1">
               <div className="relative flex-1">
                 <TicketPercent className="text-gold absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2" />
                 <input
@@ -682,14 +807,28 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
               <button
                 type="button"
                 onClick={() => setDescuentoModo((m) => (m === 'RD' ? 'PCT' : 'RD'))}
-                className="boutique-card rounded-xl px-2.5 text-[11px] font-black text-[#C5A059]"
+                title="Cambiar entre descuento en pesos (RD$) o porcentaje (%)"
+                className="boutique-card rounded-xl px-2.5 py-2 text-[11px] font-black text-[#C5A059]"
               >
                 {descuentoModo === 'PCT' ? '%' : 'RD$'}
               </button>
+              <HelpTooltip
+                title="Descuento en Caja"
+                text={`Rebaja directa en pesos (RD$) o porcentaje (%). Si pasa de ${config.descuento_max_cajera_pct}%, pedirá el PIN del Admin.`}
+              />
             </div>
           </div>
 
           {/* Método de pago */}
+          <div className="flex items-center justify-between">
+            <span className="text-boutique-secondary text-[10px] font-bold uppercase tracking-wider">
+              Método de pago
+            </span>
+            <HelpTooltip
+              title="Mixto y Vales"
+              text="Usa Mixto cuando la clienta paga combinando efectivo, tarjeta o transferencia. Usa Vale para canjear notas de crédito de cambios."
+            />
+          </div>
           <div className="grid grid-cols-5 gap-1">
             {(
               [
@@ -733,6 +872,9 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
                 <span className="text-boutique-secondary font-semibold">Cambio / Devuelta:</span>
                 <span className="font-black text-emerald-700">{formatRD(cambioCalculado)}</span>
               </div>
+              <p className="text-boutique-secondary text-[10px]">
+                Si paga exacto, puedes dejar el campo vacío y pulsar Cobrar.
+              </p>
             </div>
           )}
 
@@ -773,21 +915,26 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
           )}
 
           {metodoPago === 'VALE' && (
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                value={codigoVale}
-                onChange={(e) => setCodigoVale(e.target.value.toUpperCase())}
-                placeholder="VALE-XXXXXX"
-                className="boutique-input flex-1 rounded-lg px-2.5 py-1.5 text-xs font-bold uppercase"
-              />
-              <button
-                type="button"
-                onClick={handleSearchVale}
-                className="rounded-lg bg-[#1F1E1C] px-3 py-1.5 text-xs font-bold text-[#FAF8F5]"
-              >
-                Validar
-              </button>
+            <div className="space-y-1">
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={codigoVale}
+                  onChange={(e) => setCodigoVale(e.target.value.toUpperCase())}
+                  placeholder="VALE-XXXXXX"
+                  className="boutique-input flex-1 rounded-lg px-2.5 py-1.5 text-xs font-bold uppercase"
+                />
+                <button
+                  type="button"
+                  onClick={handleSearchVale}
+                  className="rounded-lg bg-[#1F1E1C] px-3 py-1.5 text-xs font-bold text-[#FAF8F5]"
+                >
+                  Validar
+                </button>
+              </div>
+              <p className="text-boutique-secondary text-[10px]">
+                Ingresa el código generado en Cambios / Vales y toca Validar.
+              </p>
             </div>
           )}
 
@@ -815,7 +962,7 @@ export function PosScreen({ repo, user, config, turnoActivo, onTurnoChanged }: P
             className="btn-gold flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-black transition disabled:opacity-50"
           >
             <Printer className="h-4 w-4" />
-            {busy ? 'Procesando...' : 'Cobrar e Imprimir Ticket'}
+            {busy ? 'Procesando...' : 'Cobrar e Imprimir Ticket (F12)'}
           </button>
         </div>
       </div>

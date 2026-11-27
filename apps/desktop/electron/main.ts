@@ -41,6 +41,7 @@ function createWindow(): void {
     height: 820,
     minWidth: 960,
     minHeight: 680,
+    autoHideMenuBar: true,
     title: "D'Yazlin Variedades — POS",
     webPreferences: {
       preload: join(__dirname, 'preload.js'),
@@ -48,6 +49,8 @@ function createWindow(): void {
       nodeIntegration: false,
     },
   });
+
+  mainWindow.maximize();
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   if (devUrl) {

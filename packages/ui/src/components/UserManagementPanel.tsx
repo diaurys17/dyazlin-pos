@@ -18,6 +18,7 @@ import {
   UserX,
   X,
 } from 'lucide-react';
+import { HelpTooltip } from './HelpTooltip';
 import {
   buildPermissionMapForRole,
   compactCustomPermissions,
@@ -413,6 +414,10 @@ export function UserManagementPanel({
                     {u.es_protegido && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#1F1E1C] px-2 py-0.5 text-[10px] font-bold text-[#D4B16A]">
                         <Shield className="h-3 w-3" /> Principal Protegido
+                        <HelpTooltip
+                          title="Cuenta Principal Protegida"
+                          text="Puedes modificar su nombre, usuario y PIN, pero nunca se puede eliminar ni desactivar para no perder el acceso de dueño."
+                        />
                       </span>
                     )}
                     {isSelf && (
@@ -692,7 +697,13 @@ export function UserManagementPanel({
               <div className="boutique-muted space-y-2.5 rounded-2xl p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="text-xs font-bold">Permisos Detallados (a gusto)</div>
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      Permisos Detallados (a gusto)
+                      <HelpTooltip
+                        title="Permisos Personalizados"
+                        text="Al elegir un rol se marcan sus permisos recomendados, pero puedes activar o quitar opciones puntuales según la confianza de cada empleado."
+                      />
+                    </div>
                     <p className="text-boutique-secondary text-[11px]">
                       {rol === 'ADMIN'
                         ? 'El rol Administrador siempre tiene todos los permisos activados.'

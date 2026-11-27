@@ -10,6 +10,7 @@ import {
   type Venta,
 } from '@yazlin/shared';
 import { AdminPinModal } from '../components/AdminPinModal';
+import { HelpTooltip } from '../components/HelpTooltip';
 
 interface ReturnsScreenProps {
   repo: PosRepository;
@@ -35,11 +36,17 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
 
   const handleSearchTicket = async (e: FormEvent) => {
     e.preventDefault();
-    if (!ticketSearch.trim()) return;
+    if (!ticketSearch.trim()) {
+      showToast('err', 'Escribe el número del ticket (ej. T-1A2B3C) antes de buscar.');
+      return;
+    }
     const found = await repo.getVentaByTicket(ticketSearch.trim());
     if (!found) {
       setVenta(null);
-      showToast('err', 'No se encontró ninguna venta con ese número de ticket.');
+      showToast(
+        'err',
+        `No encontramos el ticket "${ticketSearch.trim()}". Verifica el recibo o búscalo en Cuadre → Tickets Recientes.`
+      );
       return;
     }
     setVenta(found);
@@ -90,29 +97,39 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
         </p>
       </div>
 
-      <form onSubmit={handleSearchTicket} className="flex gap-2">
-        <div className="relative flex-1">
-          <Search className="text-gold absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2" />
-          <input
-            value={ticketSearch}
-            onChange={(e) => setTicketSearch(e.target.value.toUpperCase())}
-            placeholder="Número de ticket (ej. T-123456)"
-            className="boutique-input w-full rounded-xl py-3 pl-10 pr-4 text-sm font-bold uppercase"
-          />
-        </div>
-        <button
-          type="submit"
-          className="btn-gold rounded-xl px-5 py-2.5 text-xs font-black"
-        >
-          Buscar Ticket
-        </button>
-      </form>
+      <div className="space-y-1">
+        <form onSubmit={handleSearchTicket} className="flex gap-2">
+          <div className="relative flex-1">
+            <Search className="text-gold absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2" />
+            <input
+              value={ticketSearch}
+              onChange={(e) => setTicketSearch(e.target.value.toUpperCase())}
+              placeholder="Número de ticket (ej. T-1A2B3C)"
+              className="boutique-input w-full rounded-xl py-3 pl-10 pr-4 text-sm font-bold uppercase"
+            />
+          </div>
+          <button
+            type="submit"
+            className="btn-gold rounded-xl px-5 py-2.5 text-xs font-black"
+          >
+            Buscar Ticket
+          </button>
+        </form>
+        <p className="text-boutique-secondary px-1 text-[11px]">
+          Encuéntralo en la parte superior del recibo o en la pestaña <b>Cuadre → Tickets Recientes</b>.
+        </p>
+      </div>
 
       {venta && (
         <form
           onSubmit={handleStartReturn}
           className="boutique-card space-y-4 rounded-2xl p-5 shadow-xs"
         >
+          {venta.estado === 'ANULADA' && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900">
+              Esta venta ya fue anulada y sus prendas regresaron al inventario. No puedes emitir un vale sobre un ticket anulado.
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7DFD0] pb-3">
             <div>
               <div className="text-sm font-black">Ticket {venta.numero_ticket}</div>
@@ -156,7 +173,13 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-bold">Tipo de gestión</label>
+              <label className="mb-1 flex items-center gap-1.5 text-xs font-bold">
+                Tipo de gestión
+                <HelpTooltip
+                  title="Vale vs Cambio Directo"
+                  text="Vale crea un código con saldo a favor para usar luego en Caja. Cambio directo devuelve esta prenda al stock para entregar otra talla o color de inmediato."
+                />
+              </label>
               <select
                 value={tipo}
                 onChange={(e) => setTipo(e.target.value as 'SALDO_A_FAVOR' | 'CAMBIO_PRENDA')}
@@ -190,7 +213,13 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
       {valeGenerado && (
         <div className="bg-gold-soft rounded-2xl border-2 border-[#C5A059] p-5 text-center">
           <Ticket className="mx-auto mb-2 h-8 w-8 text-[#C5A059]" />
-          <div className="text-xs font-bold uppercase tracking-widest">Vale Boutique Generado</div>
+          <div className="flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-widest">
+            Vale Boutique Generado
+            <HelpTooltip
+              title="Cómo canjear el vale"
+              text="En la pantalla de Caja selecciona método de pago Vale, escribe este código y presiona Validar."
+            />
+          </div>
           <div className="mt-1 font-mono text-2xl font-black">{valeGenerado.codigo_vale}</div>
           <div className="mt-1 text-sm font-bold text-[#A68139]">
             Saldo disponible: {formatRD(valeGenerado.saldo_disponible)}

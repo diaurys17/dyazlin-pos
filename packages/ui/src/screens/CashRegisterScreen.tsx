@@ -13,6 +13,7 @@ import {
 } from '@yazlin/shared';
 import { AdminPinModal } from '../components/AdminPinModal';
 import { DigitalInvoiceModal } from '../components/DigitalInvoiceModal';
+import { HelpTooltip } from '../components/HelpTooltip';
 
 interface CashRegisterScreenProps {
   repo: PosRepository;
@@ -134,14 +135,24 @@ export function CashRegisterScreen({
             <form onSubmit={handleAbrir} className="space-y-4">
               <h2 className="font-editorial text-lg font-bold">Abrir Turno de Caja</h2>
               <div>
-                <label className="mb-1 block text-xs font-bold">Fondo Inicial en Gaveta (RD$)</label>
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-bold">
+                  Fondo Inicial en Gaveta (RD$)
+                  <HelpTooltip
+                    title="Fondo Inicial"
+                    text="Dinero sencillo que dejas en el cajón al comenzar el turno para poder dar devuelta."
+                  />
+                </label>
                 <input
                   type="number"
                   min="0"
                   value={fondoInicial}
                   onChange={(e) => setFondoInicial(e.target.value)}
+                  placeholder="Ej. 2000"
                   className="boutique-input w-full rounded-xl px-3.5 py-2.5 text-sm font-bold"
                 />
+                <p className="text-boutique-secondary mt-1 text-[11px]">
+                  Escribe 0 si la gaveta inicia sin sencillo.
+                </p>
               </div>
               <button
                 type="submit"
@@ -184,7 +195,13 @@ export function CashRegisterScreen({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-bold">Vouchers Tarjeta</label>
+                  <label className="mb-1 flex items-center gap-1 text-[11px] font-bold">
+                    Vouchers Tarjeta
+                    <HelpTooltip
+                      title="Vouchers de Tarjeta"
+                      text="Suma los totales de todos los recibos del verifone/tarjeta cobrados durante este turno."
+                    />
+                  </label>
                   <input
                     required
                     type="number"
@@ -196,7 +213,13 @@ export function CashRegisterScreen({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-bold">Transferencias</label>
+                  <label className="mb-1 flex items-center gap-1 text-[11px] font-bold">
+                    Transferencias
+                    <HelpTooltip
+                      title="Transferencias"
+                      text="Suma solo las transferencias bancarias confirmadas que corresponden a este turno."
+                    />
+                  </label>
                   <input
                     required
                     type="number"
@@ -216,7 +239,13 @@ export function CashRegisterScreen({
                     <b>{formatRD(previewVariance.total_esperado)}</b>
                   </div>
                   <div className="flex justify-between">
-                    <span>Diferencia actual:</span>
+                    <span className="inline-flex items-center gap-1">
+                      Diferencia actual:
+                      <HelpTooltip
+                        title="Cálculo del Cuadre"
+                        text="Compara el dinero inicial más las ventas del turno contra lo que acabas de contar."
+                      />
+                    </span>
                     <b
                       className={
                         previewVariance.diferencia_total < 0
@@ -230,12 +259,17 @@ export function CashRegisterScreen({
                 </div>
               )}
 
-              <input
-                value={notasCierre}
-                onChange={(e) => setNotasCierre(e.target.value)}
-                placeholder="Notas de cierre (ej. se sacó RD$500 para fundas)"
-                className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
-              />
+              <div>
+                <input
+                  value={notasCierre}
+                  onChange={(e) => setNotasCierre(e.target.value)}
+                  placeholder="Notas de cierre (ej. se sacó RD$500 para fundas)"
+                  className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
+                />
+                <p className="text-boutique-secondary mt-1 text-[10px]">
+                  Anota cualquier salida de dinero, gasto menor o motivo si sobra o falta efectivo.
+                </p>
+              </div>
 
               <button
                 type="submit"
@@ -271,9 +305,15 @@ export function CashRegisterScreen({
 
         {/* Tickets Recientes */}
         <div className="boutique-card flex flex-col rounded-2xl p-5 shadow-xs">
-          <div className="mb-3 flex items-center gap-2">
-            <Receipt className="h-4 w-4 text-[#C5A059]" />
-            <h2 className="font-editorial text-lg font-bold">Tickets Recientes</h2>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Receipt className="h-4 w-4 text-[#C5A059]" />
+              <h2 className="font-editorial text-lg font-bold">Tickets Recientes</h2>
+            </div>
+            <HelpTooltip
+              title="Reimprimir o Anular"
+              text="El ícono dorado abre la factura para WhatsApp/PDF. El botón rojo anula el ticket y devuelve todas las prendas al inventario."
+            />
           </div>
 
           <div className="max-h-96 flex-1 divide-y divide-[#E7DFD0]/60 overflow-y-auto">

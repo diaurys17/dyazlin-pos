@@ -21,6 +21,7 @@ import {
   type TiendaConfig,
   type Usuario,
 } from '@yazlin/shared';
+import { HelpTooltip } from '../components/HelpTooltip';
 import { UserManagementPanel } from '../components/UserManagementPanel';
 
 type AdminSubTab = 'RESUMEN' | 'USUARIOS' | 'AJUSTES';
@@ -230,6 +231,10 @@ export function ReportsAndSettingsScreen({
                 <div className="boutique-card rounded-2xl border-[#C5A059]/45 p-4 shadow-xs">
                   <div className="flex items-center gap-1 text-[11px] font-bold uppercase text-emerald-700">
                     <TrendingUp className="h-3.5 w-3.5" /> Ganancia Neta Est.
+                    <HelpTooltip
+                      title="Ganancia Estimada"
+                      text="Suma de tus ventas menos el costo de compra registrado en cada prenda durante estas fechas."
+                    />
                   </div>
                   <div className="mt-1 text-xl font-black text-emerald-700">
                     {formatRD(resumen.ganancia_neta_estimada)}
@@ -380,6 +385,10 @@ export function ReportsAndSettingsScreen({
                 <h2 className="font-editorial text-lg font-bold">
                   Tipo de Recibos y Facturación Fiscal (DGII)
                 </h2>
+                <HelpTooltip
+                  title="Recibo Interno vs Comprobantes DGII"
+                  text="Actualmente emites recibos internos sin ITBIS (0%). Cuando formalices NCF o factura electrónica DGII, se activará aquí sin perder tu historial."
+                />
               </div>
               <p className="text-xs">
                 Modo actual: <b>Recibo normal de tienda (sin impuestos / sin ITBIS)</b>.
@@ -457,8 +466,12 @@ export function ReportsAndSettingsScreen({
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="boutique-muted space-y-2 rounded-2xl p-3.5">
-                <label className="flex items-center gap-1 text-xs font-bold">
+                <label className="flex items-center gap-1.5 text-xs font-bold">
                   <Printer className="h-3.5 w-3.5 text-[#C5A059]" /> Impresora de Recibos (80mm)
+                  <HelpTooltip
+                    title="Cómo elegir la conexión"
+                    text="Deja Cable USB directo si está conectada por USB a esta PC (abre el cajón del dinero). Usa Red/Wi-Fi solo si conectaron el cable de red con IP fija."
+                  />
                 </label>
                 <p className="text-boutique-secondary text-[11px]">
                   Elige la impresora de caja (ej. Q-MAX) para imprimir tickets al cobrar.
@@ -544,8 +557,12 @@ export function ReportsAndSettingsScreen({
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
               <div>
-                <label className="text-boutique-secondary mb-1 block text-[11px] font-bold">
+                <label className="text-boutique-secondary mb-1 flex items-center gap-1 text-[11px] font-bold">
                   Descuento máximo de cajera sin clave (%)
+                  <HelpTooltip
+                    title="Tope de Descuento"
+                    text="Porcentaje máximo que puede rebajar una cajera en caja. Si aplica un descuento mayor, pedirá PIN de Administrador."
+                  />
                 </label>
                 <input
                   type="number"

@@ -453,7 +453,9 @@ export class SqlitePosStore {
     const row = this.db
       .prepare(`SELECT * FROM usuarios WHERE username = ? AND pin_caja = ? AND activo = 1`)
       .get(username.trim().toLowerCase(), pin.trim()) as Record<string, unknown> | undefined;
-    if (!row) throw new Error('Usuario o PIN incorrecto.');
+    if (!row) {
+      throw new Error('Usuario o PIN incorrecto. Verifica que elegiste tu perfil y vuelve a escribir tu clave.');
+    }
     const now = new Date().toISOString();
     this.db.prepare(`UPDATE usuarios SET ultimo_acceso = ? WHERE id = ?`).run(now, row.id as string);
     return this.mapUsuario({ ...row, ultimo_acceso: now });
@@ -712,7 +714,9 @@ export class SqlitePosStore {
       .prepare(`SELECT id, nombre FROM productos WHERE UPPER(codigo_barras) = ? AND id != ?`)
       .get(codigo, id) as { id: string; nombre: string } | undefined;
     if (conflict) {
-      throw new Error(`El código de barras "${codigo}" ya pertenece a "${conflict.nombre}".`);
+      throw new Error(
+        `El código de barras "${codigo}" ya pertenece a "${conflict.nombre}". Escribe otro código o déjalo vacío para generar uno automático.`
+      );
     }
     const precioDetalle = roundMoney(input.precio_detalle);
     const precioMayor = roundMoney(input.precio_mayor || precioDetalle);
@@ -1106,7 +1110,7 @@ export class SqlitePosStore {
         const disp = Math.max(0, prod.stock_total - prod.stock_reservado);
         if (disp < item.cantidad) {
           throw new Error(
-            `Stock disponible insuficiente para "${prod.nombre}" (disponible: ${disp}, pedido: ${item.cantidad}). Puede estar reservado en TikTok.`
+            `Stock disponible insuficiente para "${prod.nombre}" (disponible: ${disp}, pedido: ${item.cantidad}). Revisa si está apartado en TikTok o reduce la cantidad.`
           );
         }
         insItem.run(
@@ -1229,7 +1233,7 @@ export class SqlitePosStore {
       | Venta
       | undefined;
     if (!venta || venta.estado === 'ANULADA') {
-      throw new Error('La venta no existe o ya fue anulada.');
+      throw new Error('Esta venta ya fue anulada o no existe. Recarga la lista para ver su estado.');
     }
 
     const items = this.db
@@ -1281,9 +1285,11 @@ export class SqlitePosStore {
     const ventaRow = this.db.prepare(`SELECT * FROM ventas WHERE id = ?`).get(input.venta_original_id) as
       | Record<string, unknown>
       | undefined;
-    if (!ventaRow) throw new Error('Venta no encontrada.');
+    if (!ventaRow) {
+      throw new Error('No encontramos ese ticket. Revisa el código en el recibo o en Cuadre → Tickets Recientes.');
+    }
     if (ventaRow.estado === 'ANULADA') {
-      throw new Error('No se puede devolver una prenda de una venta anulada.');
+      throw new Error('No se puede devolver una prenda de una venta anulada. Busca un ticket cobrado vigente.');
     }
 
     const item = this.db
@@ -1291,9 +1297,11 @@ export class SqlitePosStore {
       .get(input.venta_original_id, input.producto_id) as
       | { precio_unitario: number; cantidad: number }
       | undefined;
-    if (!item) throw new Error('Producto no pertenece a esa venta.');
+    if (!item) throw new Error('Esa prenda no pertenece a este ticket. Selecciona una de la lista.');
     if (input.cantidad > item.cantidad) {
-      throw new Error(`Solo se compraron ${item.cantidad} unidad(es) en ese ticket.`);
+      throw new Error(
+        `Solo se vendieron ${item.cantidad} unidad(es) en este ticket. Baja la cantidad a ${item.cantidad} o menos.`
+      );
     }
 
     const now = new Date().toISOString();
@@ -1444,7 +1452,9 @@ export class SqlitePosStore {
           .get(item.producto_id) as { stock_total: number; stock_reservado: number; nombre: string };
         const disp = Math.max(0, prod.stock_total - prod.stock_reservado);
         if (disp < item.cantidad) {
-          throw new Error(`Stock insuficiente para "${prod.nombre}": disponible ${disp}.`);
+          throw new Error(
+            `Stock disponible insuficiente para "${prod.nombre}" (disponible: ${disp}). Reduce la cantidad o libera otro apartado.`
+          );
         }
 
         this.db

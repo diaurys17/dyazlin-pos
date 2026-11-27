@@ -7,6 +7,7 @@ import {
   canPerformAction,
   compactCustomPermissions,
   generateCompactBarcode,
+  humanizePosError,
   normalizeMultilineText,
   prepareUsuarioSave,
 } from './logic';
@@ -280,5 +281,15 @@ describe('Lógica de negocio D\'Yazlin POS', () => {
     });
     expect(htmlConSalto).not.toContain('\\n');
     expect(htmlConSalto).toContain('Gracias!<br/>Vuelva pronto');
+  });
+
+  it('humanizes raw network and database errors into actionable Spanish text', () => {
+    expect(humanizePosError(new Error('TypeError: Failed to fetch'))).toContain(
+      'No hay conexión con la nube'
+    );
+    expect(humanizePosError({ message: 'duplicate key value violates unique constraint "productos_codigo_barras_key"' })).toContain(
+      'ya pertenece a otra prenda'
+    );
+    expect(humanizePosError('', 'Error de respaldo')).toBe('Error de respaldo');
   });
 });

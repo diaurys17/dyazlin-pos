@@ -184,6 +184,9 @@ export function LoginScreen({ repo, config, onLoggedIn }: LoginScreenProps) {
               autoFocus
               className="boutique-input w-full rounded-xl px-4 py-3 text-center text-2xl font-black tracking-[0.5em]"
             />
+            <p className="text-boutique-secondary mt-1 text-center text-[10px]">
+              Elige tu perfil arriba, digita tu PIN de 4 a 6 números y presiona Enter.
+            </p>
           </div>
 
           <div className="grid grid-cols-3 gap-2">

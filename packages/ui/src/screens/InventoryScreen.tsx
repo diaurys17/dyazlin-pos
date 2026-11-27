@@ -11,6 +11,7 @@ import {
   type Usuario,
 } from '@yazlin/shared';
 import { BarcodePreview } from '../components/BarcodePreview';
+import { HelpTooltip } from '../components/HelpTooltip';
 
 interface InventoryScreenProps {
   repo: PosRepository;
@@ -320,26 +321,38 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
             >
               <Plus className="h-3.5 w-3.5 text-[#C5A059]" /> Categoría
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMatCatId(categorias[0]?.id ?? '');
-                setMatrixModalOpen(true);
-              }}
-              className="boutique-card flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition hover:border-[#C5A059]"
-            >
-              <Grid3X3 className="h-4 w-4 text-[#C5A059]" /> Matriz Tallas × Colores
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setBatchCatId(categorias[0]?.id ?? '');
-                setBatchModalOpen(true);
-              }}
-              className="boutique-card flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition hover:border-[#C5A059]"
-            >
-              <Layers className="h-4 w-4 text-[#C5A059]" /> Lote / Paca Rápido
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMatCatId(categorias[0]?.id ?? '');
+                  setMatrixModalOpen(true);
+                }}
+                className="boutique-card flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition hover:border-[#C5A059]"
+              >
+                <Grid3X3 className="h-4 w-4 text-[#C5A059]" /> Matriz Tallas × Colores
+              </button>
+              <HelpTooltip
+                title="Matriz Tallas × Colores"
+                text="Crea todas las combinaciones de tallas y colores de un mismo modelo en un solo cuadro e imprime sus stickers juntos."
+              />
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setBatchCatId(categorias[0]?.id ?? '');
+                  setBatchModalOpen(true);
+                }}
+                className="boutique-card flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition hover:border-[#C5A059]"
+              >
+                <Layers className="h-4 w-4 text-[#C5A059]" /> Lote / Paca Rápido
+              </button>
+              <HelpTooltip
+                title="Ingreso por Lote o Paca"
+                text="Ideal cuando llega mercancía nueva en cantidad: genera códigos únicos (para paca) o stock múltiple en segundos."
+              />
+            </div>
             <button
               type="button"
               onClick={openNewSingle}
@@ -388,8 +401,24 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
               <th className="px-4 py-3 text-right">Detalle</th>
               <th className="px-4 py-3 text-right">Mayor</th>
               <th className="px-4 py-3 text-center">Total</th>
-              <th className="px-4 py-3 text-center">TikTok Apart.</th>
-              <th className="px-4 py-3 text-center">Disponible</th>
+              <th className="px-4 py-3 text-center">
+                <span className="inline-flex items-center justify-center gap-1">
+                  TikTok Apart.
+                  <HelpTooltip
+                    title="Apartado en TikTok"
+                    text="Unidades reservadas por pedidos de TikTok Live que aún están pendientes de facturar o entregar."
+                  />
+                </span>
+              </th>
+              <th className="px-4 py-3 text-center">
+                <span className="inline-flex items-center justify-center gap-1">
+                  Disponible
+                  <HelpTooltip
+                    title="Stock Disponible"
+                    text="Cantidad libre para vender ahora mismo en tienda física o en nuevos apartados (Total menos Apartado)."
+                  />
+                </span>
+              </th>
               <th className="px-4 py-3 text-right">Acciones</th>
             </tr>
           </thead>
@@ -671,7 +700,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="text-boutique-secondary mb-1 block text-[11px] font-bold">
-                  Código de Barras (vacío = automático)
+                  Código de Barras
                 </label>
                 <input
                   value={codigo}
@@ -679,6 +708,9 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
                   placeholder="Ej. DY00105"
                   className="boutique-input w-full rounded-xl px-3 py-2 font-mono text-xs"
                 />
+                <p className="text-boutique-secondary mt-0.5 text-[10px]">
+                  Déjalo vacío para generar uno automático.
+                </p>
               </div>
               <div>
                 <label className="text-boutique-secondary mb-1 block text-[11px] font-bold">
@@ -714,6 +746,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
                 <input
                   value={talla}
                   onChange={(e) => setTalla(e.target.value)}
+                  placeholder="Ej. S, M, L, 10, Única"
                   className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
                 />
               </div>
@@ -722,6 +755,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
                 <input
                   value={color}
                   onChange={(e) => setColor(e.target.value)}
+                  placeholder="Ej. Blanco, Vino, Negro"
                   className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
                 />
               </div>
@@ -735,6 +769,7 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
                     min="0"
                     value={costoCompra}
                     onChange={(e) => setCostoCompra(e.target.value)}
+                    placeholder="Ej. 350"
                     className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
                   />
                 </div>
@@ -749,18 +784,24 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
                   min="0"
                   value={precioDetalle}
                   onChange={(e) => setPrecioDetalle(e.target.value)}
+                  placeholder="Ej. 950"
                   className="boutique-input w-full rounded-xl px-3 py-2 text-xs font-bold"
                 />
               </div>
               <div>
-                <label className="text-boutique-secondary mb-1 block text-[11px] font-bold">
+                <label className="text-boutique-secondary mb-1 flex items-center gap-1 text-[11px] font-bold">
                   Precio Por Mayor (RD$)
+                  <HelpTooltip
+                    title="Precio Por Mayor"
+                    text="Se aplica automáticamente cuando el cliente lleva el mínimo de piezas o cuando seleccionas Mayor en caja."
+                  />
                 </label>
                 <input
                   type="number"
                   min="0"
                   value={precioMayor}
                   onChange={(e) => setPrecioMayor(e.target.value)}
+                  placeholder="Ej. 780 (vacío = igual a detalle)"
                   className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
                 />
               </div>
@@ -778,14 +819,20 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
               </div>
             </div>
 
-            <label className="mt-3 flex items-center gap-2 text-xs font-semibold">
-              <input
-                type="checkbox"
-                checked={esPiezaUnica}
-                onChange={(e) => setEsPiezaUnica(e.target.checked)}
+            <div className="mt-3 flex items-center gap-1.5">
+              <label className="flex items-center gap-2 text-xs font-semibold">
+                <input
+                  type="checkbox"
+                  checked={esPiezaUnica}
+                  onChange={(e) => setEsPiezaUnica(e.target.checked)}
+                />
+                Es pieza única / exclusiva (paca o modelo irrepetible)
+              </label>
+              <HelpTooltip
+                title="Pieza Única"
+                text="Márcala cuando solo existe una unidad irrepetible (ropa de paca o modelo exclusivo)."
               />
-              Es pieza única / exclusiva (paca o modelo irrepetible)
-            </label>
+            </div>
 
             <div className="mt-5 flex justify-end gap-2">
               <button
@@ -1062,13 +1109,18 @@ export function InventoryScreen({ repo, user }: InventoryScreenProps) {
               placeholder="Nombre (ej. Zapatos, Trajes de Baño) *"
               className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
             />
-            <input
-              maxLength={4}
-              value={newCatPrefix}
-              onChange={(e) => setNewCatPrefix(e.target.value.toUpperCase())}
-              placeholder="Prefijo código (ej. ZAP)"
-              className="boutique-input w-full rounded-xl px-3 py-2 font-mono text-xs uppercase"
-            />
+            <div>
+              <input
+                maxLength={4}
+                value={newCatPrefix}
+                onChange={(e) => setNewCatPrefix(e.target.value.toUpperCase())}
+                placeholder="Prefijo código (ej. ZAP)"
+                className="boutique-input w-full rounded-xl px-3 py-2 font-mono text-xs uppercase"
+              />
+              <p className="text-boutique-secondary mt-1 text-[10px]">
+                Letras iniciales para los códigos de barra automáticos (ej. ZAP00015).
+              </p>
+            </div>
             <button type="submit" disabled={busy} className="btn-gold w-full rounded-xl py-2.5 text-xs font-black">
               Guardar Categoría
             </button>

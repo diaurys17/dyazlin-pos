@@ -10,6 +10,7 @@ import {
   type Venta,
 } from '@yazlin/shared';
 import { DigitalInvoiceModal } from '../components/DigitalInvoiceModal';
+import { HelpTooltip } from '../components/HelpTooltip';
 
 interface ClientsVipScreenProps {
   repo: PosRepository;
@@ -34,6 +35,7 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
   const [invoiceDoc, setInvoiceDoc] = useState<
     { kind: 'VENTA'; venta: Venta } | { kind: 'PEDIDO'; pedido: PedidoTiktok } | null
   >(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const loadData = async () => {
     const [clis, vts, peds] = await Promise.all([
@@ -95,22 +97,30 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
 
   const handleSaveClient = async (e: FormEvent) => {
     e.preventDefault();
-    if (!nombre.trim()) return;
-    const saved = await repo.saveCliente({
-      nombre,
-      usuario_tiktok: tiktok,
-      whatsapp,
-      ciudad_provincia: ciudad,
-      direccion,
-    });
-    setModalOpen(false);
-    setNombre('');
-    setTiktok('');
-    setWhatsapp('');
-    setCiudad('');
-    setDireccion('');
-    await loadData();
-    setSelectedClient(saved);
+    if (!nombre.trim()) {
+      setFormError('Escribe el nombre de la clienta para guardarla.');
+      return;
+    }
+    setFormError(null);
+    try {
+      const saved = await repo.saveCliente({
+        nombre,
+        usuario_tiktok: tiktok,
+        whatsapp,
+        ciudad_provincia: ciudad,
+        direccion,
+      });
+      setModalOpen(false);
+      setNombre('');
+      setTiktok('');
+      setWhatsapp('');
+      setCiudad('');
+      setDireccion('');
+      await loadData();
+      setSelectedClient(saved);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'No se pudo guardar la clienta.');
+    }
   };
 
   return (
@@ -230,8 +240,12 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
                   </div>
                 </div>
                 <div className="boutique-muted rounded-xl p-3">
-                  <div className="text-boutique-secondary text-[10px] font-bold uppercase">
+                  <div className="text-boutique-secondary flex items-center gap-1 text-[10px] font-bold uppercase">
                     Talla Habitual
+                    <HelpTooltip
+                      title="Talla Habitual"
+                      text="Se calcula automáticamente según las tallas que más ha comprado esta clienta."
+                    />
                   </div>
                   <div className="mt-1 text-base font-black">{selectedProfile.topSize}</div>
                 </div>
@@ -340,12 +354,17 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
               placeholder="@Usuario TikTok"
               className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
             />
-            <input
-              value={whatsapp}
-              onChange={(e) => setWhatsapp(e.target.value)}
-              placeholder="WhatsApp (ej. 8095551234)"
-              className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
-            />
+            <div>
+              <input
+                value={whatsapp}
+                onChange={(e) => setWhatsapp(e.target.value)}
+                placeholder="WhatsApp (ej. 8095551234)"
+                className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
+              />
+              <p className="text-boutique-secondary mt-1 text-[10px]">
+                Escribe 10 dígitos sin guiones para abrir su chat de WhatsApp en 1 clic.
+              </p>
+            </div>
             <input
               value={ciudad}
               onChange={(e) => setCiudad(e.target.value)}
@@ -358,6 +377,11 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
               placeholder="Dirección / Sucursal paquetería"
               className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
             />
+            {formError && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
+                {formError}
+              </div>
+            )}
             <button type="submit" className="btn-gold flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-black">
               <Plus className="h-4 w-4" /> Guardar Clienta
             </button>

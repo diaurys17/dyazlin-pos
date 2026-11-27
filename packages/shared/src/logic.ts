@@ -305,6 +305,37 @@ export function normalizeMultilineText(raw: string | null | undefined): string {
     .replace(/\\n/g, '\n');
 }
 
+export function humanizePosError(
+  err: unknown,
+  fallback = 'Ocurrió un problema inesperado. Intenta de nuevo.'
+): string {
+  const raw =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'object' && err !== null && 'message' in err
+        ? String((err as { message?: unknown }).message ?? '')
+        : String(err ?? '');
+  const msg = raw.trim();
+  if (!msg) return fallback;
+
+  if (/failed to fetch|networkerror|err_internet_disconnected|network request failed/i.test(msg)) {
+    return 'No hay conexión con la nube en este momento. Verifica tu internet e intenta nuevamente.';
+  }
+  if (/productos_codigo_barras_key|codigo_barras.*unique/i.test(msg)) {
+    return 'Ese código de barras ya pertenece a otra prenda. Cambia el código o déjalo vacío para generar uno automático.';
+  }
+  if (/categorias_nombre_key|categorias.*unique/i.test(msg)) {
+    return 'Ya existe una categoría con ese nombre. Elige uno distinto.';
+  }
+  if (/usuarios_username_key/i.test(msg)) {
+    return 'Ese nombre de usuario ya está ocupado. Elige otro identificador.';
+  }
+  if (/violates foreign key constraint/i.test(msg)) {
+    return 'No se pudo completar porque otro registro todavía depende de este elemento.';
+  }
+  return msg;
+}
+
 export function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }

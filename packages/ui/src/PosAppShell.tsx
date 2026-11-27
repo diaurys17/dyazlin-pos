@@ -23,6 +23,7 @@ import {
   type Usuario,
 } from '@yazlin/shared';
 import { BrandLogo } from './components/BrandLogo';
+import { HelpTooltip } from './components/HelpTooltip';
 import { LoginScreen } from './screens/LoginScreen';
 import { PosScreen } from './screens/PosScreen';
 import { TiktokOrdersScreen } from './screens/TiktokOrdersScreen';
@@ -198,31 +199,37 @@ export function PosAppShell({ repo, defaultTab }: PosAppShellProps) {
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => repo.triggerSyncNow().then(setSyncStatus).catch(() => {})}
-            title={
-              syncStatus.online
-                ? syncStatus.pendingCount > 0
-                  ? `Guardando ${syncStatus.pendingCount} cambios en la nube`
-                  : 'Todo guardado y conectado en la nube'
-                : `Trabajando sin internet (${syncStatus.pendingCount} cambios por subir al volver la señal)`
-            }
-            className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
-              syncStatus.online
-                ? 'bg-emerald-500/15 text-emerald-700'
-                : 'bg-amber-500/15 text-amber-700'
-            }`}
-          >
-            {syncStatus.online ? <Cloud className="h-3.5 w-3.5" /> : <CloudOff className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">
-              {syncStatus.online
-                ? syncStatus.pendingCount > 0
-                  ? `Subiendo (${syncStatus.pendingCount})`
-                  : 'Nube al día'
-                : `Sin internet (${syncStatus.pendingCount})`}
-            </span>
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => repo.triggerSyncNow().then(setSyncStatus).catch(() => {})}
+              title={
+                syncStatus.online
+                  ? syncStatus.pendingCount > 0
+                    ? `Guardando ${syncStatus.pendingCount} cambios en la nube`
+                    : 'Todo guardado y conectado en la nube'
+                  : `Trabajando sin internet (${syncStatus.pendingCount} cambios por subir al volver la señal)`
+              }
+              className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                syncStatus.online
+                  ? 'bg-emerald-500/15 text-emerald-700'
+                  : 'bg-amber-500/15 text-amber-700'
+              }`}
+            >
+              {syncStatus.online ? <Cloud className="h-3.5 w-3.5" /> : <CloudOff className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">
+                {syncStatus.online
+                  ? syncStatus.pendingCount > 0
+                    ? `Subiendo (${syncStatus.pendingCount})`
+                    : 'Nube al día'
+                  : `Sin internet (${syncStatus.pendingCount})`}
+              </span>
+            </button>
+            <HelpTooltip
+              title="Conexión con la Nube"
+              text="Nube al día confirma que inventario, pedidos y ventas están sincronizados con el celular. Si se va el internet, sigues vendiendo normal y luego sube solo."
+            />
+          </div>
 
           <button
             type="button"

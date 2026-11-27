@@ -27,6 +27,7 @@ import {
   type Usuario,
 } from '@yazlin/shared';
 import { DigitalInvoiceModal } from '../components/DigitalInvoiceModal';
+import { HelpTooltip } from '../components/HelpTooltip';
 
 interface TiktokOrdersScreenProps {
   repo: PosRepository;
@@ -102,7 +103,10 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
   const handleCreatePedido = async (e: FormEvent) => {
     e.preventDefault();
     if (!clienteNombre.trim() || selectedItems.length === 0) {
-      showToast('err', 'Ingresa el nombre de la clienta y al menos una prenda.');
+      showToast(
+        'err',
+        'Falta información: escribe el nombre de la clienta y selecciona al menos una prenda abajo.'
+      );
       return;
     }
 
@@ -362,13 +366,19 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
                       )}
 
                       {!ped.venta_id && (
-                        <button
-                          type="button"
-                          onClick={() => handleConfirmarPagoYFacturar(ped, 'TRANSFERENCIA')}
-                          className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Facturar
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleConfirmarPagoYFacturar(ped, 'TRANSFERENCIA')}
+                            className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Facturar
+                          </button>
+                          <HelpTooltip
+                            title="Facturar Pedido"
+                            text="Confirma el cobro final del pedido, genera el ticket y descuenta definitivamente las prendas del inventario."
+                          />
+                        </div>
                       )}
 
                       {ped.venta_id && ped.estado_envio === 'EN_RUTA' && (
@@ -382,13 +392,19 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
                       )}
 
                       {!ped.venta_id && (
-                        <button
-                          type="button"
-                          onClick={() => handleCancelar(ped)}
-                          className="flex items-center gap-1 rounded-lg bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-bold text-rose-700"
-                        >
-                          <XCircle className="h-3.5 w-3.5" /> Liberar
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleCancelar(ped)}
+                            className="flex items-center gap-1 rounded-lg bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-bold text-rose-700"
+                          >
+                            <XCircle className="h-3.5 w-3.5" /> Liberar
+                          </button>
+                          <HelpTooltip
+                            title="Liberar Apartado"
+                            text="Cancela este pedido y devuelve las prendas reservadas al inventario disponible para vender en tienda."
+                          />
+                        </div>
                       )}
                     </>
                   )}
@@ -440,25 +456,30 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
                   placeholder="@Usuario TikTok"
                   className="boutique-input rounded-xl px-3 py-2 text-xs"
                 />
-                <input
-                  value={whatsapp}
-                  onChange={(e) => setWhatsapp(e.target.value)}
-                  placeholder="WhatsApp (809...)"
-                  className="boutique-input rounded-xl px-3 py-2 text-xs"
-                />
+                <div>
+                  <input
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value)}
+                    placeholder="WhatsApp (ej. 8095551234)"
+                    className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
+                  />
+                  <p className="text-boutique-secondary mt-0.5 text-[10px]">
+                    10 dígitos sin guiones para enviarle factura.
+                  </p>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <input
                   value={ciudad}
                   onChange={(e) => setCiudad(e.target.value)}
-                  placeholder="Ciudad / Provincia"
+                  placeholder="Ciudad / Provincia (ej. Santo Domingo)"
                   className="boutique-input rounded-xl px-3 py-2 text-xs"
                 />
                 <input
                   value={direccion}
                   onChange={(e) => setDireccion(e.target.value)}
-                  placeholder="Dirección exacta o Sucursal"
+                  placeholder="Dirección exacta o Sucursal paquetería"
                   className="boutique-input rounded-xl px-3 py-2 text-xs"
                 />
               </div>
@@ -556,15 +577,21 @@ export function TiktokOrdersScreen({ repo, user, config, turnoActivo }: TiktokOr
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <select
-                  value={estadoPago}
-                  onChange={(e) => setEstadoPago(e.target.value as EstadoPagoPedido)}
-                  className="boutique-input rounded-xl px-3 py-2 text-xs font-semibold"
-                >
-                  <option value="PENDIENTE">Pendiente de Pago (Apartado)</option>
-                  <option value="ABONADO">Abonó una parte (Layaway)</option>
-                  <option value="PAGADO">Pagado Completo</option>
-                </select>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={estadoPago}
+                    onChange={(e) => setEstadoPago(e.target.value as EstadoPagoPedido)}
+                    className="boutique-input w-full rounded-xl px-3 py-2 text-xs font-semibold"
+                  >
+                    <option value="PENDIENTE">Pendiente de Pago (Apartado)</option>
+                    <option value="ABONADO">Abonó una parte (Layaway)</option>
+                    <option value="PAGADO">Pagado Completo</option>
+                  </select>
+                  <HelpTooltip
+                    title="Estado del Pago"
+                    text="Pendiente: solo separa la prenda. Abonado: registra un adelanto parcial. Pagado: la clienta ya pagó el total."
+                  />
+                </div>
 
                 {estadoPago === 'ABONADO' && (
                   <input
