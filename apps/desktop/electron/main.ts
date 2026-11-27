@@ -211,29 +211,8 @@ function registerIpcHandlers(): void {
   );
   handlePos(
     'pos:imprimirEtiquetas',
-    async (items: Parameters<HardwarePrinterService['imprimirEtiquetas']>[0], htmlFallback?: string) => {
-      const cfg = store.getConfig();
-      if (cfg.impresora_etiquetas_modo === 'WINDOWS_PRINT' && htmlFallback) {
-        const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
-        try {
-          await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(htmlFallback)}`);
-          await new Promise<void>((resolve, reject) => {
-            win.webContents.print(
-              {
-                silent: Boolean(cfg.impresora_etiquetas),
-                printBackground: true,
-                deviceName: cfg.impresora_etiquetas || undefined,
-              },
-              (ok, err) => (ok ? resolve() : reject(new Error(err)))
-            );
-          });
-        } finally {
-          win.close();
-        }
-        return;
-      }
-      await printerService.imprimirEtiquetas(items, cfg);
-    }
+    (items: Parameters<HardwarePrinterService['imprimirEtiquetas']>[0], htmlFallback?: string) =>
+      printerService.imprimirEtiquetas(items, store.getConfig(), htmlFallback)
   );
   handlePos('pos:imprimirHtml', (html: string) => printerService.imprimirHtmlDialogo(html));
   handlePos('pos:abrirGaveta', () => printerService.abrirGaveta(store.getConfig()));

@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process';
-import { writeFileSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { BrowserWindow } from 'electron';
+import { app, BrowserWindow, shell, type PrintToPDFOptions } from 'electron';
 import {
   AppError,
   buildCashCloseHtml,
@@ -22,6 +22,63 @@ import {
   type TurnoCaja,
   type Venta,
 } from '@yazlin/shared';
+
+const WINDOWS_RESERVED_NAME_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+const ROOT_PDF_FOLDER = "D'Yazlin Variedades";
+
+function sanitizeFilePart(raw: string | null | undefined, fallback = 'SinDato'): string {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_')
+    .replace(/\s+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^[._]+|[._]+$/g, '')
+    .slice(0, 60);
+
+  if (!cleaned || WINDOWS_RESERVED_NAME_RE.test(cleaned)) {
+    return fallback;
+  }
+  return cleaned;
+}
+
+function formatLocalDate(isoOrNow?: string | null): string {
+  const parsed = isoOrNow ? new Date(isoOrNow) : new Date();
+  const date = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function formatLocalDateTime(isoOrNow?: string | null): string {
+  const parsed = isoOrNow ? new Date(isoOrNow) : new Date();
+  const date = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  const hh = String(date.getHours()).padStart(2, '0');
+  const min = String(date.getMinutes()).padStart(2, '0');
+  return `${formatLocalDate(date.toISOString())}_${hh}-${min}`;
+}
+
+function resolveUniquePdfPath(folderPath: string, fileName: string): string {
+  const initialPath = join(folderPath, fileName);
+  if (!existsSync(initialPath)) return initialPath;
+
+  const dotIdx = fileName.lastIndexOf('.');
+  const stem = dotIdx > 0 ? fileName.slice(0, dotIdx) : fileName;
+  const ext = dotIdx > 0 ? fileName.slice(dotIdx) : '.pdf';
+  for (let i = 2; i < 1000; i += 1) {
+    const candidate = join(folderPath, `${stem}_${i}${ext}`);
+    if (!existsSync(candidate)) return candidate;
+  }
+  return join(folderPath, `${stem}_${Date.now()}${ext}`);
+}
+
+function escapeSimpleHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -150,79 +207,117 @@ Add-Type -TypeDefinition $code
     }
   }
 
-  private async printSilentHtml(html: string, deviceName?: string): Promise<void> {
+  private isPdfOrPreviewPrinter(mode: string, deviceName: string): boolean {
+    return mode === 'WINDOWS_PRINT' || mode === 'BROWSER' || /pdf/i.test(deviceName);
+  }
+
+  private async printToPdfAndSave(params: {
+    html: string;
+    subFolder: 'Tickets' | 'Guias_TikTok' | 'Cuadres' | 'Etiquetas';
+    fileName: string;
+    pdfOptions: PrintToPDFOptions;
+    deviceName: string;
+  }): Promise<string> {
+    const folderPath = join(app.getPath('documents'), ROOT_PDF_FOLDER, params.subFolder);
+    mkdirSync(folderPath, { recursive: true });
+    const filePath = resolveUniquePdfPath(folderPath, params.fileName);
+
     const win = new BrowserWindow({
       show: false,
       webPreferences: { sandbox: true },
     });
+
     try {
-      await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-      await new Promise<void>((resolve, reject) => {
-        win.webContents.print(
-          {
-            silent: Boolean(deviceName),
-            printBackground: true,
-            deviceName: deviceName || undefined,
-          },
-          (success, failureReason) => {
-            if (success) resolve();
-            else reject(new Error(failureReason || 'Error de impresión'));
-          }
-        );
-      });
+      await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(params.html)}`);
+      await win.webContents
+        .executeJavaScript('document.fonts ? document.fonts.ready.then(() => true) : true')
+        .catch(() => true);
+
+      const pdfBuffer = await win.webContents.printToPDF(params.pdfOptions);
+      if (!pdfBuffer || pdfBuffer.length === 0) {
+        throw new AppError('ERR_PRINT_001', {
+          message: 'El archivo PDF se generó vacío.',
+          technical: `printToPDF returned 0 bytes for ${params.fileName}`,
+        });
+      }
+      writeFileSync(filePath, pdfBuffer);
     } finally {
       win.close();
     }
-  }
 
-  private isHtmlReceiptMode(config: TiendaConfig): boolean {
-    const mode = config.impresora_recibos_tipo as string;
-    return mode === 'BROWSER' || mode === 'WINDOWS_PRINT';
-  }
-
-  private async dispatchReceiptOutput(
-    config: TiendaConfig,
-    buildHtml: () => string,
-    buildEscPos: () => Uint8Array
-  ): Promise<void> {
-    if (this.isHtmlReceiptMode(config)) {
-      const name = await this.resolvePrinterName(config.impresora_recibos);
-      await this.printSilentHtml(buildHtml(), name);
-      return;
+    if (!app.isPackaged || /pdf/i.test(params.deviceName)) {
+      await shell.openPath(filePath);
     }
 
-    const bytes = buildEscPos();
+    return filePath;
+  }
+
+  private async dispatchReceiptOutput(params: {
+    config: TiendaConfig;
+    subFolder: 'Tickets' | 'Guias_TikTok' | 'Cuadres';
+    fileName: string;
+    buildHtml: () => string;
+    buildEscPos: () => Uint8Array;
+  }): Promise<void> {
+    const { config } = params;
     if (config.impresora_recibos_tipo === 'NETWORK_IP' && config.impresora_recibos_ip) {
-      await this.sendRawTcp(config.impresora_recibos_ip, bytes);
+      await this.sendRawTcp(config.impresora_recibos_ip, params.buildEscPos());
       return;
     }
 
     const printerName = await this.resolvePrinterName(config.impresora_recibos);
-    await this.sendRawWindowsSpooler(printerName, bytes);
+    if (this.isPdfOrPreviewPrinter(config.impresora_recibos_tipo, printerName)) {
+      await this.printToPdfAndSave({
+        html: params.buildHtml(),
+        subFolder: params.subFolder,
+        fileName: params.fileName,
+        deviceName: printerName,
+        pdfOptions: {
+          printBackground: true,
+          pageSize: { width: 3.15, height: 11.69 },
+          margins: { top: 0.08, bottom: 0.08, left: 0.08, right: 0.08 },
+        },
+      });
+      return;
+    }
+
+    await this.sendRawWindowsSpooler(printerName, params.buildEscPos());
   }
 
   async imprimirTicketVenta(venta: Venta, config: TiendaConfig): Promise<void> {
-    await this.dispatchReceiptOutput(
+    const ticket = sanitizeFilePart(venta.numero_ticket, 'SIN_TICKET');
+    const fecha = formatLocalDate(venta.created_at);
+    await this.dispatchReceiptOutput({
       config,
-      () => buildReceiptHtml(venta, config),
-      () => buildEscPosReceipt(venta, config)
-    );
+      subFolder: 'Tickets',
+      fileName: `Ticket_${ticket}_${fecha}.pdf`,
+      buildHtml: () => buildReceiptHtml(venta, config),
+      buildEscPos: () => buildEscPosReceipt(venta, config),
+    });
   }
 
   async imprimirGuiaEnvio(pedido: PedidoTiktok, config: TiendaConfig): Promise<void> {
-    await this.dispatchReceiptOutput(
+    const numPedido = sanitizeFilePart(pedido.numero_pedido, 'SIN_PEDIDO');
+    const cliente = sanitizeFilePart(pedido.cliente?.nombre ?? 'Clienta', 'Clienta');
+    const fecha = formatLocalDate(pedido.created_at);
+    await this.dispatchReceiptOutput({
       config,
-      () => buildShippingLabelHtml(pedido, config),
-      () => buildEscPosShippingLabel(pedido, config)
-    );
+      subFolder: 'Guias_TikTok',
+      fileName: `Guia_${numPedido}_${cliente}_${fecha}.pdf`,
+      buildHtml: () => buildShippingLabelHtml(pedido, config),
+      buildEscPos: () => buildEscPosShippingLabel(pedido, config),
+    });
   }
 
   async imprimirCierreCaja(turno: TurnoCaja, config: TiendaConfig): Promise<void> {
-    await this.dispatchReceiptOutput(
+    const fechaHora = formatLocalDateTime(turno.fecha_cierre ?? turno.fecha_apertura);
+    await this.dispatchReceiptOutput({
       config,
-      () => buildCashCloseHtml(turno, config),
-      () => buildEscPosCashClose(turno, config)
-    );
+      subFolder: 'Cuadres',
+      fileName: `Cuadre_${fechaHora}.pdf`,
+      buildHtml: () => buildCashCloseHtml(turno, config),
+      buildEscPos: () => buildEscPosCashClose(turno, config),
+    });
   }
 
   async abrirGaveta(config: TiendaConfig): Promise<void> {
@@ -235,9 +330,49 @@ Add-Type -TypeDefinition $code
     await this.sendRawWindowsSpooler(printerName, bytes);
   }
 
-  async imprimirEtiquetas(items: EtiquetaPrintItem[], config: TiendaConfig): Promise<void> {
-    const tspl = buildTsplLabels(items, config.nombre_tienda);
+  private buildSimpleLabelsFallback(items: EtiquetaPrintItem[], nombreTienda: string): string {
+    const cards = items
+      .flatMap((it) => {
+        const copies = Math.max(1, Math.min(500, Math.floor(it.copias)));
+        return Array.from({ length: copies }, () => `
+          <div style="width:1.25in;height:1in;padding:0.05in;box-sizing:border-box;page-break-after:always;font-family:Arial,sans-serif;font-size:7pt;">
+            <div><b>DY ${escapeSimpleHtml(nombreTienda)}</b> (${escapeSimpleHtml(it.talla || 'U')})</div>
+            <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeSimpleHtml(it.nombre)}</div>
+            <div style="font-family:monospace;font-size:8pt;margin:4px 0;">${escapeSimpleHtml(it.codigo_barras)}</div>
+            <div style="font-size:9pt;font-weight:bold;">RD$ ${Math.round(it.precio_detalle).toLocaleString('en-US')}</div>
+          </div>`);
+      })
+      .join('');
+    return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8" /><style>@page{size:1.25in 1in;margin:0;}body{margin:0;}</style></head><body>${cards}</body></html>`;
+  }
+
+  async imprimirEtiquetas(
+    items: EtiquetaPrintItem[],
+    config: TiendaConfig,
+    htmlFallback?: string
+  ): Promise<void> {
     const printerName = await this.resolvePrinterName(config.impresora_etiquetas);
+    if (this.isPdfOrPreviewPrinter(config.impresora_etiquetas_modo, printerName)) {
+      const firstCode = sanitizeFilePart(items[0]?.codigo_barras ?? 'Etiqueta', 'Etiqueta');
+      const codePart = items.length > 1 ? `${firstCode}_x${items.length}` : firstCode;
+      const fecha = formatLocalDate();
+      const html = htmlFallback?.trim() || this.buildSimpleLabelsFallback(items, config.nombre_tienda);
+
+      await this.printToPdfAndSave({
+        html,
+        subFolder: 'Etiquetas',
+        fileName: `Etiqueta_${codePart}_${fecha}.pdf`,
+        deviceName: printerName,
+        pdfOptions: {
+          printBackground: true,
+          preferCSSPageSize: true,
+          margins: { top: 0, bottom: 0, left: 0, right: 0 },
+        },
+      });
+      return;
+    }
+
+    const tspl = buildTsplLabels(items, config.nombre_tienda);
     await this.sendRawWindowsSpooler(printerName, Buffer.from(tspl, 'ascii'));
   }
 
