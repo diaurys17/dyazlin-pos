@@ -186,6 +186,12 @@ export class SyncEngine {
       }
       case 'UPSERT_CLIENTE': {
         const { error } = await this.supabase.from('clientes').upsert(payload);
+        if (error && /notas/i.test(error.message)) {
+          const { notas: _drop, ...fallback } = payload as Record<string, unknown>;
+          const retry = await this.supabase.from('clientes').upsert(fallback);
+          if (retry.error) throw new Error(retry.error.message);
+          return;
+        }
         if (error) throw new Error(error.message);
         return;
       }
@@ -355,18 +361,20 @@ export class SyncEngine {
     if (!data || data.length === 0) return;
 
     const stmt = this.store.db.prepare(
-      `INSERT INTO clientes (id, nombre, usuario_tiktok, whatsapp, direccion, ciudad_provincia, rnc_cedula, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO clientes (id, nombre, usuario_tiktok, whatsapp, direccion, ciudad_provincia, rnc_cedula, notas, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          nombre = excluded.nombre, usuario_tiktok = excluded.usuario_tiktok,
          whatsapp = excluded.whatsapp, direccion = excluded.direccion,
          ciudad_provincia = excluded.ciudad_provincia, rnc_cedula = excluded.rnc_cedula,
+         notas = CASE WHEN ? = 1 THEN excluded.notas ELSE clientes.notas END,
          updated_at = excluded.updated_at
        WHERE excluded.updated_at > clientes.updated_at`
     );
     this.store.db.exec('BEGIN IMMEDIATE');
     try {
       for (const c of data) {
+        const hasRemoteNotas = Object.prototype.hasOwnProperty.call(c, 'notas');
         stmt.run(
           c.id,
           c.nombre,
@@ -375,8 +383,10 @@ export class SyncEngine {
           c.direccion ?? '',
           c.ciudad_provincia ?? '',
           c.rnc_cedula ?? null,
+          typeof c.notas === 'string' ? c.notas : '',
           c.created_at,
-          c.updated_at
+          c.updated_at,
+          hasRemoteNotas ? 1 : 0
         );
       }
       this.store.db.exec('COMMIT');
@@ -456,12 +466,14 @@ export class SyncEngine {
     this.store.db.exec('BEGIN IMMEDIATE');
     try {
       const cliStmt = this.store.db.prepare(
-        `INSERT INTO clientes (id, nombre, usuario_tiktok, whatsapp, direccion, ciudad_provincia, rnc_cedula, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO clientes (id, nombre, usuario_tiktok, whatsapp, direccion, ciudad_provincia, rnc_cedula, notas, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            nombre = excluded.nombre, usuario_tiktok = excluded.usuario_tiktok,
            whatsapp = excluded.whatsapp, direccion = excluded.direccion,
-           ciudad_provincia = excluded.ciudad_provincia, updated_at = excluded.updated_at`
+           ciudad_provincia = excluded.ciudad_provincia,
+           notas = CASE WHEN ? = 1 THEN excluded.notas ELSE clientes.notas END,
+           updated_at = excluded.updated_at`
       );
       const pedStmt = this.store.db.prepare(
         `INSERT INTO pedidos_tiktok (
@@ -493,10 +505,12 @@ export class SyncEngine {
           direccion?: string;
           ciudad_provincia?: string;
           rnc_cedula?: string | null;
+          notas?: string;
           created_at: string;
           updated_at: string;
         } | null;
         if (c) {
+          const hasRemoteNotas = Object.prototype.hasOwnProperty.call(c, 'notas');
           cliStmt.run(
             c.id,
             c.nombre,
@@ -505,8 +519,10 @@ export class SyncEngine {
             c.direccion ?? '',
             c.ciudad_provincia ?? '',
             c.rnc_cedula ?? null,
+            typeof c.notas === 'string' ? c.notas : '',
             c.created_at,
-            c.updated_at
+            c.updated_at,
+            hasRemoteNotas ? 1 : 0
           );
         }
         pedStmt.run(

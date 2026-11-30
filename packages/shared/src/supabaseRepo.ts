@@ -419,6 +419,13 @@ export class SupabasePosRepository implements PosRepository {
     return updated as Producto;
   }
 
+  private normalizeCliente(row: Record<string, unknown>): Cliente {
+    return {
+      ...(row as unknown as Cliente),
+      notas: typeof row.notas === 'string' ? row.notas : '',
+    };
+  }
+
   async listClientes(query?: string): Promise<Cliente[]> {
     let q = this.client.from('clientes').select('*').order('nombre').limit(200);
     if (query?.trim()) {
@@ -427,12 +434,12 @@ export class SupabasePosRepository implements PosRepository {
     }
     const { data, error } = await q;
     if (error) this.fail(error);
-    return (data ?? []) as Cliente[];
+    return (data ?? []).map((row) => this.normalizeCliente(row as Record<string, unknown>));
   }
 
   async saveCliente(input: ClienteInput): Promise<Cliente> {
     const now = new Date().toISOString();
-    const payload = {
+    const basePayload = {
       id: input.id ?? crypto.randomUUID(),
       nombre: input.nombre.trim(),
       usuario_tiktok: (input.usuario_tiktok ?? '').trim(),
@@ -442,9 +449,19 @@ export class SupabasePosRepository implements PosRepository {
       rnc_cedula: input.rnc_cedula?.trim() || null,
       updated_at: now,
     };
+    const shouldIncludeNotas = input.notas !== undefined || !input.id;
+    const payload = shouldIncludeNotas
+      ? { ...basePayload, notas: (input.notas ?? '').trim() }
+      : basePayload;
+
     const { data, error } = await this.client.from('clientes').upsert(payload).select().single();
+    if (error && shouldIncludeNotas && /notas/i.test(error.message)) {
+      const retry = await this.client.from('clientes').upsert(basePayload).select().single();
+      if (retry.error) this.fail(retry.error);
+      return this.normalizeCliente(retry.data as Record<string, unknown>);
+    }
     if (error) this.fail(error);
-    return data as Cliente;
+    return this.normalizeCliente(data as Record<string, unknown>);
   }
 
   async getTurnoActivo(usuarioId?: string): Promise<TurnoCaja | null> {
@@ -730,7 +747,9 @@ export class SupabasePosRepository implements PosRepository {
 
     return (data ?? []).map((row: Record<string, unknown>) => ({
       ...(row as unknown as PedidoTiktok),
-      cliente: row.clientes as Cliente,
+      cliente: row.clientes
+        ? this.normalizeCliente(row.clientes as Record<string, unknown>)
+        : (undefined as unknown as Cliente),
       items: (row.pedido_items as PedidoTiktok['items']) ?? [],
       creado_por_nombre: (row.usuarios as { nombre?: string } | null)?.nombre,
     }));
@@ -812,7 +831,9 @@ export class SupabasePosRepository implements PosRepository {
     const row = data as Record<string, unknown>;
     return {
       ...(row as unknown as PedidoTiktok),
-      cliente: row.clientes as Cliente,
+      cliente: row.clientes
+        ? this.normalizeCliente(row.clientes as Record<string, unknown>)
+        : (undefined as unknown as Cliente),
       items: (row.pedido_items as PedidoTiktok['items']) ?? [],
     };
   }

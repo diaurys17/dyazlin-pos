@@ -161,6 +161,7 @@ export class SqlitePosStore {
         direccion TEXT NOT NULL DEFAULT '',
         ciudad_provincia TEXT NOT NULL DEFAULT '',
         rnc_cedula TEXT,
+        notas TEXT DEFAULT '',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -318,6 +319,16 @@ export class SqlitePosStore {
     }
     if (!existingCols.has('ultimo_acceso')) {
       this.db.exec(`ALTER TABLE usuarios ADD COLUMN ultimo_acceso TEXT;`);
+    }
+    // Migración: campo notas para clientas VIP
+    const clienteCols = this.db.prepare(`PRAGMA table_info(clientes)`).all() as Array<{ name: string }>;
+    const clienteColSet = new Set(clienteCols.map((c) => c.name));
+    if (!clienteColSet.has('notas')) {
+      try {
+        this.db.exec(`ALTER TABLE clientes ADD COLUMN notas TEXT DEFAULT '';`);
+      } catch {
+        // Ignorar si la columna ya existe
+      }
     }
     this.db
       .prepare(
@@ -892,25 +903,39 @@ export class SqlitePosStore {
     return updated;
   }
 
+  private mapCliente(row: Record<string, unknown>): Cliente {
+    return {
+      ...(row as unknown as Cliente),
+      notas: typeof row.notas === 'string' ? row.notas : '',
+    };
+  }
+
   listClientes(query?: string): Cliente[] {
     if (query?.trim()) {
       const t = `%${query.trim()}%`;
-      return this.db
+      const rows = this.db
         .prepare(
-          `SELECT * FROM clientes WHERE nombre LIKE ? OR usuario_tiktok LIKE ? OR whatsapp LIKE ? ORDER BY nombre LIMIT 200`
+          `SELECT * FROM clientes
+           WHERE nombre LIKE ? OR usuario_tiktok LIKE ? OR whatsapp LIKE ? OR notas LIKE ?
+           ORDER BY nombre LIMIT 200`
         )
-        .all(t, t, t) as unknown as Cliente[];
+        .all(t, t, t, t) as Array<Record<string, unknown>>;
+      return rows.map((r) => this.mapCliente(r));
     }
-    return this.db.prepare(`SELECT * FROM clientes ORDER BY nombre LIMIT 200`).all() as unknown as Cliente[];
+    const rows = this.db
+      .prepare(`SELECT * FROM clientes ORDER BY nombre LIMIT 200`)
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapCliente(r));
   }
 
   saveCliente(input: ClienteInput): Cliente {
     const now = new Date().toISOString();
     const id = input.id ?? randomUUID();
+    const hasNotas = input.notas !== undefined;
     this.db
       .prepare(
-        `INSERT INTO clientes (id, nombre, usuario_tiktok, whatsapp, direccion, ciudad_provincia, rnc_cedula, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO clientes (id, nombre, usuario_tiktok, whatsapp, direccion, ciudad_provincia, rnc_cedula, notas, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            nombre = excluded.nombre,
            usuario_tiktok = excluded.usuario_tiktok,
@@ -918,6 +943,7 @@ export class SqlitePosStore {
            direccion = excluded.direccion,
            ciudad_provincia = excluded.ciudad_provincia,
            rnc_cedula = excluded.rnc_cedula,
+           notas = CASE WHEN ? = 1 THEN excluded.notas ELSE clientes.notas END,
            updated_at = excluded.updated_at`
       )
       .run(
@@ -928,11 +954,15 @@ export class SqlitePosStore {
         (input.direccion ?? '').trim(),
         (input.ciudad_provincia ?? '').trim(),
         input.rnc_cedula?.trim() || null,
+        (input.notas ?? '').trim(),
         now,
-        now
+        now,
+        hasNotas ? 1 : 0
       );
 
-    const saved = this.db.prepare(`SELECT * FROM clientes WHERE id = ?`).get(id) as unknown as Cliente;
+    const saved = this.mapCliente(
+      this.db.prepare(`SELECT * FROM clientes WHERE id = ?`).get(id) as Record<string, unknown>
+    );
     this.enqueueSync('UPSERT_CLIENTE', id, saved);
     return saved;
   }
@@ -1421,11 +1451,14 @@ export class SqlitePosStore {
     const getCli = this.db.prepare(`SELECT * FROM clientes WHERE id = ?`);
     const getItems = this.db.prepare(`SELECT * FROM pedido_items WHERE pedido_id = ?`);
 
-    return rows.map((r) => ({
-      ...(r as unknown as PedidoTiktok),
-      cliente: getCli.get(r.cliente_id as string) as unknown as Cliente,
-      items: getItems.all(r.id as string) as unknown as PedidoTiktok['items'],
-    }));
+    return rows.map((r) => {
+      const cliRow = getCli.get(r.cliente_id as string) as Record<string, unknown> | undefined;
+      return {
+        ...(r as unknown as PedidoTiktok),
+        cliente: cliRow ? this.mapCliente(cliRow) : (undefined as unknown as Cliente),
+        items: getItems.all(r.id as string) as unknown as PedidoTiktok['items'],
+      };
+    });
   }
 
   crearPedido(input: CrearPedidoInput): PedidoTiktok {

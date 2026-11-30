@@ -153,6 +153,7 @@ export interface Cliente {
   direccion: string;
   ciudad_provincia: string;
   rnc_cedula: string | null; // Listo para futura actualización DGII
+  notas: string; // Notas libres: tallas habituales, preferencias, etc.
   created_at: string;
   updated_at: string;
 }
@@ -165,6 +166,7 @@ export interface ClienteInput {
   direccion?: string;
   ciudad_provincia?: string;
   rnc_cedula?: string | null;
+  notas?: string;
 }
 
 export interface TurnoCaja {

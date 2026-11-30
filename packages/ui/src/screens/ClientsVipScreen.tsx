@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Crown, MessageCircle, Plus, Search, ShoppingBag, UserPlus, X } from 'lucide-react';
+import { Crown, MessageCircle, Plus, Search, ShoppingBag, StickyNote, UserPlus, X } from 'lucide-react';
 import {
   AppError,
   formatDateDO,
@@ -35,6 +35,7 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
   const [whatsapp, setWhatsapp] = useState('');
   const [ciudad, setCiudad] = useState('');
   const [direccion, setDireccion] = useState('');
+  const [notas, setNotas] = useState('');
 
   const [invoiceDoc, setInvoiceDoc] = useState<
     { kind: 'VENTA'; venta: Venta } | { kind: 'PEDIDO'; pedido: PedidoTiktok } | null
@@ -65,7 +66,8 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
           c.nombre.toLowerCase().includes(q) ||
           c.usuario_tiktok.toLowerCase().includes(q) ||
           c.whatsapp.toLowerCase().includes(q) ||
-          c.ciudad_provincia.toLowerCase().includes(q)
+          c.ciudad_provincia.toLowerCase().includes(q) ||
+          (c.notas ?? '').toLowerCase().includes(q)
         );
       })
       .map((c) => {
@@ -113,6 +115,7 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
         whatsapp,
         ciudad_provincia: ciudad,
         direccion,
+        notas,
       });
       setModalOpen(false);
       setNombre('');
@@ -120,6 +123,7 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
       setWhatsapp('');
       setCiudad('');
       setDireccion('');
+      setNotas('');
       await loadData();
       setSelectedClient(saved);
     } catch (err) {
@@ -178,6 +182,12 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
                   <div className="text-boutique-secondary text-[11px]">
                     {cliente.usuario_tiktok || 'Sin TikTok'} • {cliente.whatsapp || 'Sin WhatsApp'}
                   </div>
+                  {cliente.notas?.trim() && (
+                    <div className="text-boutique-secondary mt-0.5 flex items-center gap-1 truncate text-[11px]">
+                      <StickyNote className="h-3 w-3 shrink-0 text-[#C5A059]" />
+                      <span className="truncate">{cliente.notas}</span>
+                    </div>
+                  )}
                   <div className="mt-1 flex gap-2 text-[10px] font-bold">
                     <span className="rounded bg-[#C5A059]/15 px-1.5 py-0.5 text-[#A68139]">
                       Talla hab.: {topSize}
@@ -233,6 +243,18 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
                   </a>
                 )}
               </div>
+
+              {selectedProfile.cliente.notas?.trim() && (
+                <div className="boutique-muted rounded-xl border border-[#C5A059]/25 p-3">
+                  <div className="text-boutique-secondary flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider">
+                    <StickyNote className="h-3.5 w-3.5 text-[#C5A059]" />
+                    Notas / Tallas habituales
+                  </div>
+                  <p className="mt-1 whitespace-pre-line text-xs leading-relaxed">
+                    {selectedProfile.cliente.notas}
+                  </p>
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-3">
                 <div className="boutique-muted rounded-xl p-3">
@@ -381,6 +403,22 @@ export function ClientsVipScreen({ repo, config }: ClientsVipScreenProps) {
               placeholder="Dirección / Sucursal paquetería"
               className="boutique-input w-full rounded-xl px-3 py-2 text-xs"
             />
+            <div>
+              <label
+                htmlFor="cliente-notas-input"
+                className="text-boutique-secondary mb-1 block text-[11px] font-bold"
+              >
+                Notas / Tallas habituales <span className="font-normal">(opcional)</span>
+              </label>
+              <textarea
+                id="cliente-notas-input"
+                value={notas}
+                onChange={(e) => setNotas(e.target.value)}
+                placeholder="Ej. Blusa S, Jean 8, prefiere tonos neutros"
+                rows={3}
+                className="boutique-input w-full resize-none rounded-xl px-3 py-2 text-xs"
+              />
+            </div>
             <InlineErrorBox error={formError} />
             <button type="submit" className="btn-gold flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-black">
               <Plus className="h-4 w-4" /> Guardar Clienta
