@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { toAppError, type SyncStatus } from '@yazlin/shared';
+import { isSupportUser, SUPPORT_USER_ID, toAppError, type SyncStatus } from '@yazlin/shared';
 import type { SqlitePosStore, SyncQueueRecord } from './sqliteRepo';
 
 export interface SyncLogger {
@@ -9,6 +9,7 @@ export interface SyncLogger {
 export class SyncEngine {
   private timer: NodeJS.Timeout | null = null;
   private syncing = false;
+  private paused = false;
   private lastSyncedAt: string | null = null;
   private lastError: string | null = null;
 
@@ -20,36 +21,89 @@ export class SyncEngine {
 
   start(): void {
     if (!this.supabase) return;
-    this.syncNow().catch(() => {});
-    this.timer = setInterval(() => {
+    if (!this.paused) {
       this.syncNow().catch(() => {});
-    }, 15_000);
+    }
+    if (!this.timer) {
+      this.timer = setInterval(() => {
+        if (!this.paused) {
+          this.syncNow().catch(() => {});
+        }
+      }, 15_000);
+    }
 
     // Escuchar usuarios, configuración, pedidos TikTok, productos, ventas, clientas y vales en vivo
     this.supabase
       .channel('pos-realtime-sync')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'usuarios' }, () => {
-        if (this.store.getPendingSyncCount() === 0) this.pullConfigAndUsers().catch(() => {});
+        if (!this.paused && this.store.getPendingSyncCount() === 0) {
+          this.pullConfigAndUsers().catch(() => {});
+        }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tienda_config' }, () => {
-        if (this.store.getPendingSyncCount() === 0) this.pullConfigAndUsers().catch(() => {});
+        if (!this.paused && this.store.getPendingSyncCount() === 0) {
+          this.pullConfigAndUsers().catch(() => {});
+        }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'productos' }, () => {
-        if (this.store.getPendingSyncCount() === 0) this.pullProductos().catch(() => {});
+        if (!this.paused && this.store.getPendingSyncCount() === 0) {
+          this.pullProductos().catch(() => {});
+        }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'pedidos_tiktok' }, () => {
-        if (this.store.getPendingSyncCount() === 0) this.pullPedidos().catch(() => {});
+        if (!this.paused && this.store.getPendingSyncCount() === 0) {
+          this.pullPedidos().catch(() => {});
+        }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'clientes' }, () => {
-        if (this.store.getPendingSyncCount() === 0) this.pullClientes().catch(() => {});
+        if (!this.paused && this.store.getPendingSyncCount() === 0) {
+          this.pullClientes().catch(() => {});
+        }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ventas' }, () => {
-        if (this.store.getPendingSyncCount() === 0) this.pullVentas().catch(() => {});
+        if (!this.paused && this.store.getPendingSyncCount() === 0) {
+          this.pullVentas().catch(() => {});
+        }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'devoluciones_vales' }, () => {
-        if (this.store.getPendingSyncCount() === 0) this.pullDevoluciones().catch(() => {});
+        if (!this.paused && this.store.getPendingSyncCount() === 0) {
+          this.pullDevoluciones().catch(() => {});
+        }
       })
       .subscribe();
+  }
+
+  pause(): void {
+    this.paused = true;
+    this.stop();
+  }
+
+  resume(): void {
+    this.paused = false;
+    if (!this.supabase) return;
+    if (!this.timer) {
+      this.timer = setInterval(() => {
+        if (!this.paused) {
+          this.syncNow().catch(() => {});
+        }
+      }, 15_000);
+    }
+    this.syncNow().catch(() => {});
+  }
+
+  isPaused(): boolean {
+    return this.paused;
+  }
+
+  isSyncing(): boolean {
+    return this.syncing;
+  }
+
+  async waitUntilIdle(timeoutMs = 5000): Promise<void> {
+    const start = Date.now();
+    while (this.syncing && Date.now() - start < timeoutMs) {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
   }
 
   stop(): void {
@@ -60,6 +114,14 @@ export class SyncEngine {
   }
 
   getStatus(): SyncStatus {
+    if (this.paused) {
+      return {
+        online: false,
+        pendingCount: 0,
+        lastSyncedAt: this.lastSyncedAt,
+        lastError: 'Nube pausada (Modo Pruebas Sandbox activo).',
+      };
+    }
     return {
       online: Boolean(this.supabase) && this.lastError === null,
       pendingCount: this.store.getPendingSyncCount(),
@@ -69,6 +131,9 @@ export class SyncEngine {
   }
 
   async syncNow(): Promise<SyncStatus> {
+    if (this.paused) {
+      return this.getStatus();
+    }
     if (!this.supabase) {
       return {
         online: false,
@@ -136,6 +201,9 @@ export class SyncEngine {
       }
       case 'UPSERT_USUARIO': {
         const { permisos_json: rawPermisosJson, ...rest } = payload as Record<string, unknown>;
+        if (isSupportUser(String(rest.username ?? ''))) {
+          return;
+        }
         let permisos = rest.permisos ?? null;
         if (!permisos && typeof rawPermisosJson === 'string' && rawPermisosJson.trim()) {
           try {
@@ -151,6 +219,9 @@ export class SyncEngine {
       }
       case 'DELETE_USUARIO': {
         const targetId = String((payload as { id?: string }).id ?? item.record_id);
+        if (targetId === SUPPORT_USER_ID || targetId === this.store.getSupportUser()?.id) {
+          return;
+        }
         const { error } = await this.supabase.from('usuarios').delete().eq('id', targetId);
         if (error) {
           if (error.code === '23503' || /foreign key/i.test(error.message)) {
@@ -314,6 +385,7 @@ export class SyncEngine {
       this.store.db.exec('BEGIN IMMEDIATE');
       try {
         for (const u of users) {
+          if (isSupportUser(String(u.username ?? ''))) continue;
           const permisosJson = u.permisos ? JSON.stringify(u.permisos) : null;
           stmt.run(
             u.id,
@@ -336,7 +408,7 @@ export class SyncEngine {
         const remoteIds = new Set(users.map((u) => String(u.id)));
         const localUsers = this.store.listUsuarios();
         for (const local of localUsers) {
-          if (remoteIds.has(local.id) || local.es_protegido) continue;
+          if (remoteIds.has(local.id) || local.es_protegido || isSupportUser(local)) continue;
           if (!this.store.hasUsuarioHistory(local.id)) {
             this.store.db
               .prepare(`UPDATE movimientos_inventario SET usuario_id = NULL WHERE usuario_id = ?`)

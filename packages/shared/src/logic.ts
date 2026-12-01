@@ -172,6 +172,18 @@ export function normalizeUsername(raw: string): string {
     .replace(/[^a-z0-9._-]/g, '');
 }
 
+export const SUPPORT_USER_ID = '00000000-0000-4000-8000-000000000099';
+export const SUPPORT_USERNAME = 'soporte';
+export const SUPPORT_DEFAULT_PIN = '999999';
+
+export function isSupportUser(
+  subject: Pick<Usuario, 'username'> | string | null | undefined
+): boolean {
+  if (!subject) return false;
+  const raw = typeof subject === 'string' ? subject : subject.username;
+  return normalizeUsername(raw) === SUPPORT_USERNAME;
+}
+
 export function isValidPin(pin: string): boolean {
   return /^\d{4,6}$/.test(pin.trim());
 }
@@ -208,6 +220,17 @@ export function prepareUsuarioSave(
   if (input.id && !existing) {
     throw new AppError('ERR_USER_003', {
       message: 'El usuario que intentas modificar ya no existe.',
+    });
+  }
+  if (existing && isSupportUser(existing)) {
+    throw new AppError('ERR_USER_006', {
+      message:
+        'La cuenta de sistema "Soporte Técnico" (@soporte) es inmutable y no se puede editar, suspender ni cambiar de PIN o permisos.',
+    });
+  }
+  if (!existing && isSupportUser(username)) {
+    throw new AppError('ERR_USER_004', {
+      message: 'El usuario "@soporte" está reservado exclusivamente para Soporte Técnico.',
     });
   }
 
@@ -268,7 +291,7 @@ export function prepareUsuarioSave(
 
   if (existing && existing.rol === 'ADMIN' && existing.activo && (input.rol !== 'ADMIN' || !activo)) {
     const hasOtherActiveAdmin = allUsers.some(
-      (u) => u.id !== existing.id && u.rol === 'ADMIN' && u.activo
+      (u) => u.id !== existing.id && u.rol === 'ADMIN' && u.activo && !isSupportUser(u)
     );
     if (!hasOtherActiveAdmin) {
       throw new AppError('ERR_USER_007', {
@@ -318,6 +341,11 @@ export function assertCanDeleteUsuario(
       message: 'No puedes eliminar ni dar de baja tu propio usuario mientras tienes sesión abierta.',
     });
   }
+  if (isSupportUser(target)) {
+    throw new AppError('ERR_USER_006', {
+      message: 'La cuenta técnica "@soporte" es inmutable y no se puede eliminar ni suspender.',
+    });
+  }
   if (target.es_protegido) {
     throw new AppError('ERR_USER_006', {
       message: 'El Administrador principal no se puede eliminar, solo modificar.',
@@ -325,7 +353,7 @@ export function assertCanDeleteUsuario(
   }
   if (target.rol === 'ADMIN' && target.activo) {
     const hasOtherActiveAdmin = allUsers.some(
-      (u) => u.id !== target.id && u.rol === 'ADMIN' && u.activo
+      (u) => u.id !== target.id && u.rol === 'ADMIN' && u.activo && !isSupportUser(u)
     );
     if (!hasOtherActiveAdmin) {
       throw new AppError('ERR_USER_007', {

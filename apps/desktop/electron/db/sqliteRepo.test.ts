@@ -68,8 +68,8 @@ describe('SqlitePosStore (Offline-First)', () => {
   it('inicia con solo 2 usuarios fundamentales y permite crear, editar, proteger admin y quitar usuarios', () => {
     const store = createTempStore();
     const iniciales = store.listUsuarios();
-    expect(iniciales).toHaveLength(2);
-    expect(iniciales.map((u) => u.username).sort()).toEqual(['caja1', 'duena']);
+    expect(iniciales).toHaveLength(3);
+    expect(iniciales.map((u) => u.username).sort()).toEqual(['caja1', 'duena', 'soporte']);
 
     const rootAdmin = store.loginWithPin('duena', '1234');
     expect(rootAdmin.es_protegido).toBe(true);

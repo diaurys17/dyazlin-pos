@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { mkdirSync, rmSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore node:sqlite está integrado en Node 22.5+ / Electron 35+
 import { DatabaseSync } from 'node:sqlite';
@@ -14,9 +14,13 @@ import {
   generateCompactBarcode,
   generateUniqueFolio,
   generateVoucherCode,
+  isSupportUser,
   normalizeMultilineText,
   prepareUsuarioSave,
   roundMoney,
+  SUPPORT_DEFAULT_PIN,
+  SUPPORT_USER_ID,
+  SUPPORT_USERNAME,
   toAppError,
   type AccionPermiso,
   type CanalVenta,
@@ -38,6 +42,7 @@ import {
   type ProductoInput,
   type RegistrarDevolucionInput,
   type ResumenReportes,
+  type SandboxStatus,
   type SaveUsuarioInput,
   type TiendaConfig,
   type TurnoCaja,
@@ -73,12 +78,25 @@ export interface SyncQueueRecord {
 }
 
 export class SqlitePosStore {
-  readonly db: DatabaseSync;
+  private readonly primaryDbPath: string;
+  private readonly sandboxDbPath: string;
+  private _db!: DatabaseSync;
+  private sandboxActive = false;
 
-  constructor(dbPath: string) {
-    mkdirSync(dirname(dbPath), { recursive: true });
-    this.db = new DatabaseSync(dbPath);
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  get db(): DatabaseSync {
+    return this._db;
+  }
+
+  constructor(dbPath: string, sandboxDbPath?: string) {
+    this.primaryDbPath = dbPath;
+    this.sandboxDbPath = sandboxDbPath ?? join(dirname(dbPath), 'yazlin-pos-sandbox.sqlite');
+    this.openDatabase(this.primaryDbPath);
+  }
+
+  private openDatabase(filePath: string): void {
+    mkdirSync(dirname(filePath), { recursive: true });
+    this._db = new DatabaseSync(filePath);
+    this._db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
     this.initSchema();
     this.migrateSchema();
     this.seedDefaults();
@@ -340,6 +358,86 @@ export class SqlitePosStore {
         `UPDATE tienda_config SET pie_ticket = replace(pie_ticket, '\\n', char(10)) WHERE instr(pie_ticket, '\\n') > 0`
       )
       .run();
+    this.db
+      .prepare(
+        `DELETE FROM sync_queue
+         WHERE op_type IN ('UPSERT_USUARIO', 'DELETE_USUARIO')
+           AND (record_id = ? OR LOWER(payload_json) LIKE '%"username":"soporte"%')`
+      )
+      .run(SUPPORT_USER_ID);
+  }
+
+  private resolveSupportPin(): string {
+    const taken = new Set(
+      (
+        this.db
+          .prepare(`SELECT pin_caja FROM usuarios WHERE LOWER(username) <> ?`)
+          .all(SUPPORT_USERNAME) as Array<{ pin_caja: string }>
+      ).map((r) => String(r.pin_caja ?? '').trim())
+    );
+    if (!taken.has(SUPPORT_DEFAULT_PIN)) return SUPPORT_DEFAULT_PIN;
+    for (const candidate of ['999998', '999997', '999996', '999995', '999994', '888889']) {
+      if (!taken.has(candidate)) return candidate;
+    }
+    let fallback = 999900;
+    while (taken.has(String(fallback)) && fallback > 100000) {
+      fallback -= 1;
+    }
+    return String(fallback);
+  }
+
+  private ensureSoporteUser(): void {
+    const now = new Date().toISOString();
+    const existing = this.db
+      .prepare(`SELECT * FROM usuarios WHERE LOWER(username) = ? LIMIT 1`)
+      .get(SUPPORT_USERNAME) as Record<string, unknown> | undefined;
+
+    if (!existing) {
+      const idBusy = this.db
+        .prepare(`SELECT id FROM usuarios WHERE id = ?`)
+        .get(SUPPORT_USER_ID);
+      const id = idBusy ? randomUUID() : SUPPORT_USER_ID;
+      const pin = this.resolveSupportPin();
+      this.db
+        .prepare(
+          `INSERT INTO usuarios (
+             id, nombre, username, pin_caja, rol, activo, telefono, notas,
+             permisos_json, es_protegido, ultimo_acceso, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, 'ADMIN', 1, '', ?, NULL, 1, NULL, ?, ?)`
+        )
+        .run(
+          id,
+          'Soporte Técnico',
+          SUPPORT_USERNAME,
+          pin,
+          'Cuenta técnica protegida para soporte y sandbox',
+          now,
+          now
+        );
+      return;
+    }
+
+    this.db
+      .prepare(
+        `UPDATE usuarios
+         SET nombre = 'Soporte Técnico',
+             username = ?,
+             rol = 'ADMIN',
+             activo = 1,
+             permisos_json = NULL,
+             es_protegido = 1,
+             updated_at = ?
+         WHERE id = ?
+           AND (
+             nombre <> 'Soporte Técnico'
+             OR username <> ?
+             OR rol <> 'ADMIN'
+             OR activo <> 1
+             OR permisos_json IS NOT NULL
+             OR es_protegido <> 1
+           )`
+      )
+      .run(SUPPORT_USERNAME, now, existing.id as string, SUPPORT_USERNAME);
   }
 
   private seedDefaults(): void {
@@ -418,6 +516,8 @@ export class SqlitePosStore {
       insertCat.run('aaaa5555-5555-5555-5555-555555555555', 'Carteras y Accesorios', 'ACC', now);
       insertCat.run('aaaa6666-6666-6666-6666-666666666666', 'Ropa Variada / Paca', 'VAR', now);
     }
+
+    this.ensureSoporteUser();
   }
 
   private enqueueSync(opType: SyncQueueRecord['op_type'], recordId: string, payload: unknown): void {
@@ -541,7 +641,9 @@ export class SqlitePosStore {
         unknown
       >
     );
-    this.enqueueSync('UPSERT_USUARIO', prepared.id, saved);
+    if (!isSupportUser(saved)) {
+      this.enqueueSync('UPSERT_USUARIO', prepared.id, saved);
+    }
     return saved;
   }
 
@@ -601,7 +703,9 @@ export class SqlitePosStore {
         .prepare(`UPDATE movimientos_inventario SET usuario_id = NULL WHERE usuario_id = ?`)
         .run(target.id);
       this.db.prepare(`DELETE FROM usuarios WHERE id = ?`).run(target.id);
-      this.enqueueSync('DELETE_USUARIO', target.id, { id: target.id });
+      if (!isSupportUser(target)) {
+        this.enqueueSync('DELETE_USUARIO', target.id, { id: target.id });
+      }
       this.db.exec('COMMIT');
     } catch (err) {
       this.db.exec('ROLLBACK');
@@ -1992,7 +2096,76 @@ export class SqlitePosStore {
   }
 
   close(): void {
-    this.db.close();
+    try {
+      this._db.close();
+    } catch {
+      // ignore already closed
+    }
+  }
+
+  getSupportUser(): Usuario | null {
+    const row = this.db
+      .prepare(`SELECT * FROM usuarios WHERE LOWER(username) = ? LIMIT 1`)
+      .get(SUPPORT_USERNAME) as Record<string, unknown> | undefined;
+    return row ? this.mapUsuario(row) : null;
+  }
+
+  isSandboxActive(): boolean {
+    return this.sandboxActive;
+  }
+
+  getSandboxStatus(devToolsEnabled = this.sandboxActive): SandboxStatus {
+    const activePath = this.sandboxActive ? this.sandboxDbPath : this.primaryDbPath;
+    return {
+      active: this.sandboxActive,
+      supported: true,
+      dbName: basename(activePath),
+      syncPaused: this.sandboxActive,
+      devToolsEnabled,
+    };
+  }
+
+  private isOperationalDataEmpty(): boolean {
+    const tables = ['productos', 'clientes', 'pedidos_tiktok', 'ventas', 'devoluciones_vales'];
+    return tables.every((t) => {
+      const row = this.db.prepare(`SELECT COUNT(*) AS c FROM ${t}`).get() as { c: number };
+      return row.c === 0;
+    });
+  }
+
+  setSandboxMode(enabled: boolean, devToolsEnabled = enabled): SandboxStatus {
+    if (enabled === this.sandboxActive) {
+      return this.getSandboxStatus(devToolsEnabled);
+    }
+
+    this.close();
+    this.sandboxActive = enabled;
+    this.openDatabase(enabled ? this.sandboxDbPath : this.primaryDbPath);
+
+    if (enabled && this.isOperationalDataEmpty()) {
+      this.seedDemoData();
+    }
+    return this.getSandboxStatus(devToolsEnabled);
+  }
+
+  resetSandboxData(): DemoDataSeedResult {
+    if (!this.sandboxActive) {
+      throw new AppError('ERR_GENERIC_000', {
+        message: 'Activa el Modo Pruebas (Sandbox) antes de reiniciar sus datos.',
+        hint: 'En la tienda real tus datos están protegidos y no se reinician con este botón.',
+      });
+    }
+
+    this.close();
+    for (const candidate of [
+      this.sandboxDbPath,
+      `${this.sandboxDbPath}-wal`,
+      `${this.sandboxDbPath}-shm`,
+    ]) {
+      rmSync(candidate, { force: true });
+    }
+    this.openDatabase(this.sandboxDbPath);
+    return this.seedDemoData();
   }
 
   seedDemoData(): DemoDataSeedResult {

@@ -60,10 +60,12 @@ function resolveNext<T>(action: SetStateAction<T>, prev: T): T {
 export function PosDraftProvider({
   repo,
   activeUserId,
+  dbEpoch = 0,
   children,
 }: {
   repo: PosRepository;
   activeUserId: string | null;
+  dbEpoch?: number;
   children: ReactNode;
 }) {
   const [draft, setDraft] = useState<PosDraftState>(() => createEmptyPosDraftState(activeUserId));
@@ -127,9 +129,21 @@ export function PosDraftProvider({
     [persistNow, repo]
   );
 
-  // Cargar borrador guardado al arrancar el shell
+  // Cargar borrador guardado al arrancar el shell o cambiar de base de datos (Sandbox <-> Real)
   useEffect(() => {
     let cancelled = false;
+    clearDebounceTimer();
+    pendingWriteRef.current = null;
+    rawStoredRef.current = null;
+    evaluatedUserRef.current = null;
+    modifiedByUserRef.current = false;
+    const empty = createEmptyPosDraftState(activeUserId);
+    draftRef.current = empty;
+    setDraft(empty);
+    setRecoveryBanner(null);
+    setPendingRecoveryDraft(null);
+    setDraftLoaded(false);
+
     const load = async () => {
       if (!repo.getLocalState) {
         if (!cancelled) setDraftLoaded(true);
@@ -151,7 +165,7 @@ export function PosDraftProvider({
     return () => {
       cancelled = true;
     };
-  }, [repo]);
+  }, [repo, dbEpoch]);
 
   // Evaluar recuperación cuando hay usuario activo y el disco ya respondió
   useEffect(() => {

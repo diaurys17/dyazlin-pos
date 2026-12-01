@@ -10,6 +10,7 @@ import {
   generateCompactBarcode,
   generateUniqueFolio,
   generateVoucherCode,
+  isSupportUser,
   normalizeMultilineText,
   prepareUsuarioSave,
   roundMoney,
@@ -120,10 +121,20 @@ export class SupabasePosRepository implements PosRepository {
   }
 
   async saveUsuario(usuario: SaveUsuarioInput): Promise<Usuario> {
+    if (isSupportUser(usuario.username)) {
+      throw new AppError('ERR_USER_006', {
+        message: 'La cuenta técnica "@soporte" es estrictamente local e inmutable.',
+      });
+    }
     const allUsers = await this.listUsuarios();
     const prepared = prepareUsuarioSave(usuario, allUsers, new Date().toISOString(), () =>
       crypto.randomUUID()
     );
+    if (isSupportUser(prepared)) {
+      throw new AppError('ERR_USER_006', {
+        message: 'La cuenta técnica "@soporte" es estrictamente local e inmutable.',
+      });
+    }
     const { data, error } = await this.client.from('usuarios').upsert(prepared).select().single();
     if (error) this.fail(error, 'ERR_SYNC_002');
     return this.mapUsuario(data as Record<string, unknown>);
@@ -136,6 +147,11 @@ export class SupabasePosRepository implements PosRepository {
       actorId,
       allUsers
     );
+    if (isSupportUser(target)) {
+      throw new AppError('ERR_USER_006', {
+        message: 'La cuenta técnica "@soporte" es inmutable y no se puede eliminar.',
+      });
+    }
 
     const [ventasRef, turnosRef, pedidosRef, devRef] = await Promise.all([
       this.client.from('ventas').select('id', { count: 'exact', head: true }).eq('usuario_id', target.id),

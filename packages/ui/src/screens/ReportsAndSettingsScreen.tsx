@@ -14,11 +14,13 @@ import {
   formatRD,
   getLocalDateInputValue,
   HELP_TEXTS,
+  isSupportUser,
   localDateRangeToUtcIso,
   normalizeMultilineText,
   type PosRepository,
   type PrinterOption,
   type ResumenReportes,
+  type SandboxStatus,
   type TiendaConfig,
   type Usuario,
 } from '@yazlin/shared';
@@ -33,6 +35,8 @@ interface ReportsAndSettingsScreenProps {
   repo: PosRepository;
   user: Usuario;
   config: TiendaConfig;
+  sandboxStatus?: SandboxStatus;
+  onSandboxChanged?: (next: SandboxStatus, message: string) => Promise<void> | void;
   onConfigUpdated: (cfg: TiendaConfig) => void;
   onUserUpdated?: (user: Usuario) => void;
 }
@@ -41,12 +45,15 @@ export function ReportsAndSettingsScreen({
   repo,
   user,
   config,
+  sandboxStatus,
+  onSandboxChanged,
   onConfigUpdated,
   onUserUpdated,
 }: ReportsAndSettingsScreenProps) {
   const canSeeReports = canPerformAction(user, 'VER_REPORTES_FINANCIEROS');
   const canManageUsers = canPerformAction(user, 'GESTIONAR_USUARIOS');
   const canConfigureSystem = canPerformAction(user, 'CONFIGURAR_SISTEMA');
+  const isSupportAccount = isSupportUser(user);
   const hasAnyAdminAccess = canSeeReports || canManageUsers || canConfigureSystem;
 
   const defaultSubTab: AdminSubTab = canSeeReports
@@ -197,6 +204,23 @@ export function ReportsAndSettingsScreen({
           )}
         </div>
       </div>
+
+      {/* Panel Técnico y Modo Pruebas Sandbox (exclusivo @soporte en dev y producción) */}
+      {isSupportAccount && (
+        <DevDemoToolsSection
+          repo={repo}
+          currentUser={user}
+          sandboxStatus={sandboxStatus}
+          onSandboxChanged={onSandboxChanged}
+          onCompleted={(msg) => {
+            showToast('ok', msg);
+            if (canSeeReports) {
+              loadReports().catch(console.error);
+            }
+          }}
+          onError={(err) => showToast('err', err)}
+        />
+      )}
 
       {/* Pestaña 1: Dashboard Ejecutivo */}
       {subTab === 'RESUMEN' && canSeeReports && (
@@ -660,19 +684,6 @@ export function ReportsAndSettingsScreen({
             </div>
           </form>
         </div>
-      )}
-
-      {import.meta.env.DEV && canConfigureSystem && (
-        <DevDemoToolsSection
-          repo={repo}
-          onCompleted={(msg) => {
-            showToast('ok', msg);
-            if (canSeeReports) {
-              loadReports().catch(console.error);
-            }
-          }}
-          onError={(err) => showToast('err', err)}
-        />
       )}
 
       <UiToastBanner toast={toast} />

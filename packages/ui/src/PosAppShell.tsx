@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BarChart3,
   Calculator,
   Cloud,
@@ -17,9 +18,11 @@ import {
 import {
   canPerformAction,
   HELP_TEXTS,
+  isSupportUser,
   matchesShortcut,
   ROLE_LABELS,
   type PosRepository,
+  type SandboxStatus,
   type ShortcutId,
   type SyncStatus,
   type TiendaConfig,
@@ -75,15 +78,44 @@ export function preventDefaultIfPosShortcut(e: KeyboardEvent): boolean {
 
 export function PosAppShell({ repo, defaultTab }: PosAppShellProps) {
   const [user, setUser] = useState<Usuario | null>(null);
+  const [dbEpoch, setDbEpoch] = useState(0);
+  const [sandboxStatus, setSandboxStatus] = useState<SandboxStatus>(() => ({
+    active: false,
+    supported: repo.mode === 'DESKTOP_OFFLINE_FIRST',
+    dbName: 'dyazlin-pos.sqlite',
+    syncPaused: false,
+    devToolsEnabled: false,
+  }));
+
   return (
-    <PosDraftProvider repo={repo} activeUserId={user?.id ?? null}>
+    <PosDraftProvider repo={repo} activeUserId={user?.id ?? null} dbEpoch={dbEpoch}>
       <PosAppShellInner
         repo={repo}
         defaultTab={defaultTab}
         user={user}
         setUser={setUser}
+        dbEpoch={dbEpoch}
+        sandboxStatus={sandboxStatus}
+        setSandboxStatus={setSandboxStatus}
+        onEnvironmentReloaded={() => setDbEpoch((prev) => prev + 1)}
       />
     </PosDraftProvider>
+  );
+}
+
+function SandboxTopBanner({ active }: { active: boolean }) {
+  if (!active) return null;
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex shrink-0 items-center justify-center gap-2 bg-amber-400 px-3 py-1.5 text-center text-xs font-black tracking-wide text-[#1F1E1C] shadow-xs"
+    >
+      <AlertTriangle className="h-4 w-4 shrink-0" />
+      <span>
+        MODO PRUEBAS (SANDBOX) ACTIVO — Base de datos aislada y nube pausada. No afecta los datos reales de la tienda.
+      </span>
+    </div>
   );
 }
 
@@ -92,9 +124,17 @@ function PosAppShellInner({
   defaultTab,
   user,
   setUser,
+  dbEpoch,
+  sandboxStatus,
+  setSandboxStatus,
+  onEnvironmentReloaded,
 }: PosAppShellProps & {
   user: Usuario | null;
   setUser: (user: Usuario | null) => void;
+  dbEpoch: number;
+  sandboxStatus: SandboxStatus;
+  setSandboxStatus: (status: SandboxStatus) => void;
+  onEnvironmentReloaded: () => void;
 }) {
   const { cart, heldTickets } = usePosDraft();
   const [config, setConfig] = useState<TiendaConfig | null>(null);
@@ -132,13 +172,52 @@ function PosAppShellInner({
 
   useEffect(() => {
     repo.getConfig().then(setConfig).catch(console.error);
+    repo.getSandboxStatus?.().then(setSandboxStatus).catch(() => {});
     const refreshSync = () => {
       repo.getSyncStatus().then(setSyncStatus).catch(() => {});
+      repo.getSandboxStatus?.().then(setSandboxStatus).catch(() => {});
     };
     refreshSync();
     const timer = setInterval(refreshSync, 5000);
     return () => clearInterval(timer);
-  }, [repo]);
+  }, [repo, setSandboxStatus]);
+
+  const handleLogout = () => {
+    setPaletteOpen(false);
+    setShortcutsOpen(false);
+    setTurnoActivo(null);
+    void repo.logoutSession?.().catch(() => {});
+    setUser(null);
+  };
+
+  const handleSandboxChanged = async (next: SandboxStatus) => {
+    setSandboxStatus(next);
+    try {
+      const [nextCfg, nextSync, usuarios] = await Promise.all([
+        repo.getConfig(),
+        repo.getSyncStatus(),
+        repo.listUsuarios().catch(() => [] as Usuario[]),
+      ]);
+      setConfig(nextCfg);
+      setSyncStatus(nextSync);
+      let resolvedUserId = user?.id ?? null;
+      if (user && isSupportUser(user)) {
+        const supportRow = usuarios.find((u) => isSupportUser(u));
+        if (supportRow) {
+          setUser(supportRow);
+          resolvedUserId = supportRow.id;
+        }
+      }
+      if (resolvedUserId) {
+        const nextTurno = await repo.getTurnoActivo(resolvedUserId).catch(() => null);
+        setTurnoActivo(nextTurno);
+      } else {
+        setTurnoActivo(null);
+      }
+    } finally {
+      onEnvironmentReloaded();
+    }
+  };
 
   useEffect(() => {
     if (!user?.id) return;
@@ -249,32 +328,32 @@ function PosAppShellInner({
         category: 'Acciones',
         keywords: ['salir', 'cerrar sesion', 'logout', 'usuario', 'pin'],
         icon: LogOut,
-        onSelect: () => {
-          setPaletteOpen(false);
-          setShortcutsOpen(false);
-          setUser(null);
-        },
+        onSelect: handleLogout,
       },
     ];
 
     return [...tabEntries, ...quickActions];
-  }, [hasSession, navItems, activeTab, theme, setUser]);
+  }, [hasSession, navItems, activeTab, theme]);
 
   if (!user || !config) {
     return (
-      <>
-        <LoginScreen
-          repo={repo}
-          config={config}
-          onLoggedIn={(loggedUser) => setUser(loggedUser)}
-        />
+      <div className="flex min-h-screen flex-col">
+        <SandboxTopBanner active={sandboxStatus.active} />
+        <div className="flex-1">
+          <LoginScreen
+            repo={repo}
+            config={config}
+            onLoggedIn={(loggedUser) => setUser(loggedUser)}
+          />
+        </div>
         <ShortcutsHelpModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-      </>
+      </div>
     );
   }
 
   return (
     <div className="boutique-canvas flex h-screen w-screen flex-col overflow-hidden">
+      <SandboxTopBanner active={sandboxStatus.active} />
       {/* Barra Superior Minimalista Boutique */}
       <header className="boutique-card flex shrink-0 items-center justify-between border-x-0 border-t-0 px-4 py-2.5">
         <div className="flex items-center gap-3">
@@ -374,26 +453,39 @@ function PosAppShellInner({
             <button
               type="button"
               onClick={() => repo.triggerSyncNow().then(setSyncStatus).catch(() => {})}
+              disabled={sandboxStatus.active}
               title={
-                syncStatus.online
-                  ? syncStatus.pendingCount > 0
-                    ? `Guardando ${syncStatus.pendingCount} cambios en la nube`
-                    : 'Todo guardado y conectado en la nube'
-                  : `Trabajando sin internet (${syncStatus.pendingCount} cambios por subir al volver la señal)`
+                sandboxStatus.active
+                  ? 'Nube pausada (Modo Pruebas Sandbox activo)'
+                  : syncStatus.online
+                    ? syncStatus.pendingCount > 0
+                      ? `Guardando ${syncStatus.pendingCount} cambios en la nube`
+                      : 'Todo guardado y conectado en la nube'
+                    : `Trabajando sin internet (${syncStatus.pendingCount} cambios por subir al volver la señal)`
               }
               className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                syncStatus.online
-                  ? 'bg-emerald-500/15 text-emerald-700'
-                  : 'bg-amber-500/15 text-amber-700'
+                sandboxStatus.active
+                  ? 'bg-amber-500/20 text-amber-800'
+                  : syncStatus.online
+                    ? 'bg-emerald-500/15 text-emerald-700'
+                    : 'bg-amber-500/15 text-amber-700'
               }`}
             >
-              {syncStatus.online ? <Cloud className="h-3.5 w-3.5" /> : <CloudOff className="h-3.5 w-3.5" />}
+              {sandboxStatus.active ? (
+                <CloudOff className="h-3.5 w-3.5" />
+              ) : syncStatus.online ? (
+                <Cloud className="h-3.5 w-3.5" />
+              ) : (
+                <CloudOff className="h-3.5 w-3.5" />
+              )}
               <span className="hidden sm:inline">
-                {syncStatus.online
-                  ? syncStatus.pendingCount > 0
-                    ? `Subiendo (${syncStatus.pendingCount})`
-                    : 'Nube al día'
-                  : `Sin internet (${syncStatus.pendingCount})`}
+                {sandboxStatus.active
+                  ? 'Nube pausada'
+                  : syncStatus.online
+                    ? syncStatus.pendingCount > 0
+                      ? `Subiendo (${syncStatus.pendingCount})`
+                      : 'Nube al día'
+                    : `Sin internet (${syncStatus.pendingCount})`}
               </span>
             </button>
             <HelpTooltip
@@ -404,11 +496,7 @@ function PosAppShellInner({
 
           <button
             type="button"
-            onClick={() => {
-              setPaletteOpen(false);
-              setShortcutsOpen(false);
-              setUser(null);
-            }}
+            onClick={handleLogout}
             className="boutique-card flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold transition hover:border-[#C5A059]"
           >
             <LogOut className="h-3.5 w-3.5 text-[#C5A059]" />
@@ -418,7 +506,7 @@ function PosAppShellInner({
       </header>
 
       {/* Área Principal */}
-      <main className="flex-1 overflow-hidden p-3 sm:p-5">
+      <main key={dbEpoch} className="flex-1 overflow-hidden p-3 sm:p-5">
         {activeTab === 'POS' && (
           <PosScreen
             repo={repo}
@@ -448,6 +536,8 @@ function PosAppShellInner({
             repo={repo}
             user={user}
             config={config}
+            sandboxStatus={sandboxStatus}
+            onSandboxChanged={handleSandboxChanged}
             onConfigUpdated={setConfig}
             onUserUpdated={setUser}
           />

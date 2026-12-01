@@ -8,6 +8,7 @@ import {
   type EtiquetaPrintItem,
   type IpcResultEnvelope,
   type PosRepository,
+  type SandboxStatus,
 } from '@yazlin/shared';
 import { renderBarcodeSvgString } from '@yazlin/ui';
 
@@ -20,14 +21,19 @@ type EnvelopeBridge<T> = {
 type ElectronPosBridge = EnvelopeBridge<
   Omit<
     PosRepository,
+    | 'logoutSession'
     | 'imprimirEtiquetas'
     | 'imprimirHtml'
     | 'getLocalState'
     | 'saveLocalState'
     | 'seedDemoData'
     | 'clearDemoData'
+    | 'getSandboxStatus'
+    | 'setSandboxMode'
+    | 'resetSandboxData'
   >
 > & {
+  logoutSession?: () => Promise<IpcResultEnvelope<void>>;
   imprimirEtiquetas: (
     items: EtiquetaPrintItem[],
     htmlFallback?: string
@@ -37,6 +43,9 @@ type ElectronPosBridge = EnvelopeBridge<
   saveLocalState?: (key: string, value: unknown) => Promise<IpcResultEnvelope<void>>;
   seedDemoData?: () => Promise<IpcResultEnvelope<DemoDataSeedResult>>;
   clearDemoData?: () => Promise<IpcResultEnvelope<DemoDataClearResult>>;
+  getSandboxStatus?: () => Promise<IpcResultEnvelope<SandboxStatus>>;
+  setSandboxMode?: (enabled: boolean) => Promise<IpcResultEnvelope<SandboxStatus>>;
+  resetSandboxData?: () => Promise<IpcResultEnvelope<DemoDataSeedResult>>;
 };
 
 declare global {
@@ -61,6 +70,8 @@ export function createDesktopRepository(): PosRepository {
   return {
     mode: 'DESKTOP_OFFLINE_FIRST',
     loginWithPin: (u, p) => callIpcWithEnvelope(() => api.loginWithPin(u, p)),
+    logoutSession: () =>
+      api.logoutSession ? callIpcWithEnvelope(() => api.logoutSession!()) : Promise.resolve(),
     listUsuarios: () => callIpcWithEnvelope(() => api.listUsuarios()),
     saveUsuario: (u) => callIpcWithEnvelope(() => api.saveUsuario(u)),
     deleteUsuario: (id, actorId) => callIpcWithEnvelope(() => api.deleteUsuario(id, actorId)),
@@ -148,6 +159,32 @@ export function createDesktopRepository(): PosRepository {
         : Promise.reject(
             new AppError('ERR_GENERIC_000', {
               message: 'No pudimos conectar con el módulo local de datos demo.',
+            })
+          ),
+    getSandboxStatus: () =>
+      api.getSandboxStatus
+        ? callIpcWithEnvelope(() => api.getSandboxStatus!())
+        : Promise.resolve({
+            active: false,
+            supported: false,
+            dbName: 'dyazlin-pos.sqlite',
+            syncPaused: false,
+            devToolsEnabled: false,
+          }),
+    setSandboxMode: (enabled) =>
+      api.setSandboxMode
+        ? callIpcWithEnvelope(() => api.setSandboxMode!(enabled))
+        : Promise.reject(
+            new AppError('ERR_GENERIC_000', {
+              message: 'El Modo Pruebas (Sandbox) requiere reiniciar la app de Escritorio.',
+            })
+          ),
+    resetSandboxData: () =>
+      api.resetSandboxData
+        ? callIpcWithEnvelope(() => api.resetSandboxData!())
+        : Promise.reject(
+            new AppError('ERR_GENERIC_000', {
+              message: 'No pudimos conectar con el módulo local de Sandbox.',
             })
           ),
   };

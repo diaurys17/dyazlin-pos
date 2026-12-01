@@ -421,11 +421,20 @@ export interface DemoDataClearResult {
   turnosEliminados: number;
 }
 
+export interface SandboxStatus {
+  active: boolean;
+  supported: boolean;
+  dbName: string;
+  syncPaused: boolean;
+  devToolsEnabled: boolean;
+}
+
 export interface PosRepository {
   readonly mode: 'DESKTOP_OFFLINE_FIRST' | 'WEB_CLOUD';
 
   // Auth & Users
   loginWithPin(username: string, pin: string): Promise<Usuario>;
+  logoutSession?(): Promise<void>;
   listUsuarios(): Promise<Usuario[]>;
   saveUsuario(usuario: SaveUsuarioInput): Promise<Usuario>;
   deleteUsuario(usuarioId: string, actorId: string): Promise<DeleteUsuarioResult>;
@@ -515,7 +524,10 @@ export interface PosRepository {
   getLocalState?<T>(key: string): Promise<T | null>;
   saveLocalState?<T>(key: string, value: T | null): Promise<void>;
 
-  // Herramientas temporales de desarrollo (solo base de datos local)
+  // Herramientas exclusivas de Soporte / Modo Pruebas Sandbox (solo base de datos local)
   seedDemoData?(): Promise<DemoDataSeedResult>;
   clearDemoData?(): Promise<DemoDataClearResult>;
+  getSandboxStatus?(): Promise<SandboxStatus>;
+  setSandboxMode?(enabled: boolean): Promise<SandboxStatus>;
+  resetSandboxData?(): Promise<DemoDataSeedResult>;
 }

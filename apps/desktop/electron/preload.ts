@@ -5,6 +5,7 @@ const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> =>
 
 contextBridge.exposeInMainWorld('electronPos', {
   loginWithPin: (username: string, pin: string) => invoke('pos:loginWithPin', username, pin),
+  logoutSession: () => invoke('pos:logoutSession'),
   listUsuarios: () => invoke('pos:listUsuarios'),
   saveUsuario: (u: unknown) => invoke('pos:saveUsuario', u),
   deleteUsuario: (id: string, actorId: string) => invoke('pos:deleteUsuario', id, actorId),
@@ -77,4 +78,7 @@ contextBridge.exposeInMainWorld('electronPos', {
   saveLocalState: (key: string, value: unknown) => invoke('pos:saveLocalState', key, value),
   seedDemoData: () => invoke('pos:seedDemoData'),
   clearDemoData: () => invoke('pos:clearDemoData'),
+  getSandboxStatus: () => invoke('pos:getSandboxStatus'),
+  setSandboxMode: (enabled: boolean) => invoke('pos:setSandboxMode', enabled),
+  resetSandboxData: () => invoke('pos:resetSandboxData'),
 });

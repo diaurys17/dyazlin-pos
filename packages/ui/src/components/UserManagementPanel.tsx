@@ -28,6 +28,7 @@ import {
   formatDateDO,
   generateRandomPin,
   HELP_TEXTS,
+  isSupportUser,
   normalizeUsername,
   PERMISSION_DEFINITIONS,
   ROLE_DESCRIPTIONS,
@@ -100,7 +101,7 @@ export function UserManagementPanel({
   }, [repo]);
 
   const activeAdminsCount = useMemo(
-    () => usuarios.filter((u) => u.rol === 'ADMIN' && u.activo).length,
+    () => usuarios.filter((u) => u.rol === 'ADMIN' && u.activo && !isSupportUser(u)).length,
     [usuarios]
   );
 
@@ -147,6 +148,15 @@ export function UserManagementPanel({
   };
 
   const openEditModal = (u: Usuario) => {
+    if (isSupportUser(u)) {
+      onToast(
+        'err',
+        new AppError('ERR_USER_006', {
+          message: 'La cuenta técnica "Soporte Técnico" (@soporte) es inmutable y no se puede editar.',
+        })
+      );
+      return;
+    }
     if (u.rol === 'ADMIN' && currentUser.rol !== 'ADMIN') {
       onToast('err', 'Solo un Administrador puede editar cuentas de tipo Administrador.');
       return;
@@ -211,6 +221,15 @@ export function UserManagementPanel({
   };
 
   const handleToggleActivo = async (u: Usuario) => {
+    if (isSupportUser(u)) {
+      onToast(
+        'err',
+        new AppError('ERR_USER_006', {
+          message: 'La cuenta técnica @soporte es inmutable y no se puede suspender.',
+        })
+      );
+      return;
+    }
     if (u.es_protegido) {
       onToast('err', new AppError('ERR_USER_006'));
       return;
@@ -379,12 +398,17 @@ export function UserManagementPanel({
       {/* Lista de Usuarios */}
       <div className="space-y-2.5">
         {filteredUsers.map((u) => {
+          const supportUser = isSupportUser(u);
           const isSelf = u.id === currentUser.id;
           const isLastActiveAdmin =
-            u.rol === 'ADMIN' && u.activo && activeAdminsCount <= 1;
+            u.rol === 'ADMIN' && u.activo && !supportUser && activeAdminsCount <= 1;
           const lockStatus =
-            u.es_protegido || isSelf || isLastActiveAdmin || (u.rol === 'ADMIN' && currentUser.rol !== 'ADMIN');
-          const lockEditAdmin = u.rol === 'ADMIN' && currentUser.rol !== 'ADMIN';
+            supportUser ||
+            u.es_protegido ||
+            isSelf ||
+            isLastActiveAdmin ||
+            (u.rol === 'ADMIN' && currentUser.rol !== 'ADMIN');
+          const lockEditAdmin = supportUser || (u.rol === 'ADMIN' && currentUser.rol !== 'ADMIN');
           const customCount = customOverrideCount(u);
           const initials = u.nombre
             .split(/\s+/)
@@ -419,14 +443,20 @@ export function UserManagementPanel({
                     <span className="bg-gold-soft rounded-full border border-[#C5A059]/45 px-2 py-0.5 text-[10px] font-bold text-[#A68139]">
                       {ROLE_LABELS[u.rol]}
                     </span>
-                    {u.es_protegido && (
+                    {supportUser ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#1F1E1C] px-2 py-0.5 text-[10px] font-bold text-[#D4B16A]">
-                        <Shield className="h-3 w-3" /> Principal Protegido
-                        <HelpTooltip
-                          title={HELP_TEXTS.users.protectedRoot.title}
-                          text={HELP_TEXTS.users.protectedRoot.text}
-                        />
+                        <Lock className="h-3 w-3" /> Cuenta Técnica Inmutable (Local)
                       </span>
+                    ) : (
+                      u.es_protegido && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#1F1E1C] px-2 py-0.5 text-[10px] font-bold text-[#D4B16A]">
+                          <Shield className="h-3 w-3" /> Principal Protegido
+                          <HelpTooltip
+                            title={HELP_TEXTS.users.protectedRoot.title}
+                            text={HELP_TEXTS.users.protectedRoot.text}
+                          />
+                        </span>
+                      )
                     )}
                     {isSelf && (
                       <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
@@ -470,9 +500,11 @@ export function UserManagementPanel({
                   disabled={lockEditAdmin}
                   onClick={() => openEditModal(u)}
                   title={
-                    lockEditAdmin
-                      ? 'Solo un Administrador puede modificar cuentas Administrador'
-                      : 'Editar datos, PIN y permisos'
+                    supportUser
+                      ? 'La cuenta técnica @soporte es inmutable y no se puede modificar'
+                      : lockEditAdmin
+                        ? 'Solo un Administrador puede modificar cuentas Administrador'
+                        : 'Editar datos, PIN y permisos'
                   }
                   className="boutique-card flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-bold hover:border-[#C5A059] disabled:cursor-not-allowed disabled:opacity-45"
                 >
@@ -485,8 +517,10 @@ export function UserManagementPanel({
                   disabled={lockStatus}
                   onClick={() => handleToggleActivo(u)}
                   title={
-                    u.es_protegido
-                      ? 'El Administrador principal no se puede suspender'
+                    supportUser
+                      ? 'La cuenta técnica @soporte no se puede suspender'
+                      : u.es_protegido
+                        ? 'El Administrador principal no se puede suspender'
                       : isSelf
                         ? 'No puedes suspender tu propia cuenta mientras estás conectado'
                         : isLastActiveAdmin
@@ -517,8 +551,10 @@ export function UserManagementPanel({
                   disabled={lockStatus}
                   onClick={() => setDeleteTarget(u)}
                   title={
-                    u.es_protegido
-                      ? 'El Administrador principal no se puede eliminar (solo modificar)'
+                    supportUser
+                      ? 'La cuenta técnica @soporte no se puede eliminar'
+                      : u.es_protegido
+                        ? 'El Administrador principal no se puede eliminar (solo modificar)'
                       : isSelf
                         ? 'No puedes eliminar tu propio usuario'
                         : isLastActiveAdmin
@@ -527,7 +563,7 @@ export function UserManagementPanel({
                   }
                   className="boutique-card flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-bold text-rose-700 hover:border-rose-400 hover:bg-rose-500/10 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {u.es_protegido ? (
+                  {supportUser || u.es_protegido ? (
                     <>
                       <Lock className="h-3.5 w-3.5" /> Protegido
                     </>

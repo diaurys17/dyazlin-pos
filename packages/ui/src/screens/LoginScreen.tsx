@@ -10,7 +10,6 @@ import {
   type Usuario,
 } from '@yazlin/shared';
 import { BrandLogo } from '../components/BrandLogo';
-import { DevDemoToolsSection } from '../components/DevDemoToolsSection';
 import { InlineErrorBox, toUiErrorInfo } from '../components/ErrorNotice';
 
 interface LoginScreenProps {
@@ -230,12 +229,6 @@ export function LoginScreen({ repo, config, onLoggedIn }: LoginScreenProps) {
             {loading ? 'Ingresando...' : 'Entrar a la Boutique'}
           </button>
         </form>
-
-        {import.meta.env.DEV && (
-          <div className="mt-5 border-t border-[#C5A059]/25 pt-4">
-            <DevDemoToolsSection repo={repo} compact />
-          </div>
-        )}
       </div>
     </div>
   );

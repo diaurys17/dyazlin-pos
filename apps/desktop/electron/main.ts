@@ -5,11 +5,13 @@ import { autoUpdater } from 'electron-updater';
 import {
   AppError,
   createSupabasePosClient,
+  isSupportUser,
   toAppError,
   toIpcFailureEnvelope,
   toIpcSuccessEnvelope,
   type DevolucionVale,
   type IpcResultEnvelope,
+  type Usuario,
 } from '@yazlin/shared';
 import { SqlitePosStore } from './db/sqliteRepo';
 import { SyncEngine } from './db/syncEngine';
@@ -44,6 +46,21 @@ let store: SqlitePosStore;
 let syncEngine: SyncEngine;
 let printerService: HardwarePrinterService;
 let logger: LocalRotatingLogger;
+let activeSessionUser: Usuario | null = null;
+let sandboxDevToolsEnabled = false;
+
+function canUseDevTools(): boolean {
+  return !app.isPackaged || sandboxDevToolsEnabled;
+}
+
+function assertSupportSession(): void {
+  if (!isSupportUser(activeSessionUser)) {
+    throw new AppError('ERR_USER_002', {
+      message: 'Esta herramienta es exclusiva para Soporte Técnico (@soporte).',
+      hint: 'Inicia sesión con el perfil Soporte Técnico (@soporte) para usar el Modo Pruebas o herramientas demo.',
+    });
+  }
+}
 
 function handlePos<Args extends unknown[], R>(
   channel: string,
@@ -65,10 +82,14 @@ function hardenProductionWebContents(contents: WebContents): void {
   if (!app.isPackaged) return;
 
   contents.on('devtools-opened', () => {
-    contents.closeDevTools();
+    if (!canUseDevTools()) {
+      contents.closeDevTools();
+    }
   });
 
   contents.on('before-input-event', (event, input) => {
+    if (canUseDevTools()) return;
+
     const key = input.key.toUpperCase();
     const isDevToolsCombo =
       (input.control || input.meta) && input.shift && (key === 'I' || key === 'J' || key === 'C');
@@ -81,7 +102,7 @@ function hardenProductionWebContents(contents: WebContents): void {
     }
 
     // Mantiene F12 sin modificadores llegando al renderer para Cobrar (F12);
-    // webPreferences.devTools = false y devtools-opened impiden abrir DevTools.
+    // devtools-opened cierra DevTools automáticamente fuera del Modo Pruebas Sandbox.
     if (key === 'F12' && contents.isDevToolsOpened()) {
       contents.closeDevTools();
     }
@@ -100,7 +121,7 @@ function createWindow(): void {
       preload: join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      devTools: !app.isPackaged,
+      devTools: true,
     },
   });
 
@@ -119,7 +140,14 @@ function createWindow(): void {
 }
 
 function registerIpcHandlers(): void {
-  handlePos('pos:loginWithPin', (u: string, p: string) => store.loginWithPin(u, p));
+  handlePos('pos:loginWithPin', (u: string, p: string) => {
+    const logged = store.loginWithPin(u, p);
+    activeSessionUser = logged;
+    return logged;
+  });
+  handlePos('pos:logoutSession', () => {
+    activeSessionUser = null;
+  });
   handlePos('pos:listUsuarios', () => store.listUsuarios());
   handlePos('pos:saveUsuario', (u: Parameters<SqlitePosStore['saveUsuario']>[0]) => store.saveUsuario(u));
   handlePos('pos:deleteUsuario', (id: string, actorId: string) => store.deleteUsuario(id, actorId));
@@ -288,20 +316,42 @@ function registerIpcHandlers(): void {
     store.saveLocalState(key, value)
   );
   handlePos('pos:seedDemoData', () => {
-    if (app.isPackaged) {
-      throw new AppError('ERR_GENERIC_000', {
-        message: 'Herramienta demo disponible solo en modo desarrollo.',
-      });
-    }
+    assertSupportSession();
     return store.seedDemoData();
   });
   handlePos('pos:clearDemoData', () => {
-    if (app.isPackaged) {
-      throw new AppError('ERR_GENERIC_000', {
-        message: 'Herramienta demo disponible solo en modo desarrollo.',
-      });
-    }
+    assertSupportSession();
     return store.clearDemoData();
+  });
+  handlePos('pos:getSandboxStatus', () => store.getSandboxStatus(canUseDevTools()));
+  handlePos('pos:setSandboxMode', async (enabled: boolean) => {
+    assertSupportSession();
+    if (enabled) {
+      syncEngine.pause();
+      await syncEngine.waitUntilIdle();
+      sandboxDevToolsEnabled = true;
+      const status = store.setSandboxMode(true, true);
+      activeSessionUser = store.getSupportUser() ?? activeSessionUser;
+      return status;
+    }
+
+    sandboxDevToolsEnabled = false;
+    if (
+      app.isPackaged &&
+      mainWindow &&
+      !mainWindow.isDestroyed() &&
+      mainWindow.webContents.isDevToolsOpened()
+    ) {
+      mainWindow.webContents.closeDevTools();
+    }
+    const status = store.setSandboxMode(false, canUseDevTools());
+    activeSessionUser = store.getSupportUser() ?? activeSessionUser;
+    syncEngine.resume();
+    return status;
+  });
+  handlePos('pos:resetSandboxData', () => {
+    assertSupportSession();
+    return store.resetSandboxData();
   });
 }
 
