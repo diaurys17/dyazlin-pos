@@ -47,6 +47,7 @@ export interface WebHardwareCallbacks {
   printReceipt?: (venta: Venta, config: TiendaConfig) => Promise<void>;
   printShippingLabel?: (pedido: PedidoTiktok, config: TiendaConfig) => Promise<void>;
   printCashClose?: (turno: TurnoCaja, config: TiendaConfig) => Promise<void>;
+  printVale?: (vale: DevolucionVale, config: TiendaConfig) => Promise<void>;
   printLabels?: (items: EtiquetaPrintItem[], config: TiendaConfig) => Promise<void>;
   printHtml?: (html: string) => Promise<void>;
 }
@@ -672,7 +673,7 @@ export class SupabasePosRepository implements PosRepository {
   async registrarDevolucion(input: RegistrarDevolucionInput): Promise<DevolucionVale> {
     const venta = await this.client
       .from('ventas')
-      .select('*, venta_items(*)')
+      .select('*, venta_items(*), clientes(nombre)')
       .eq('id', input.venta_original_id)
       .single();
     if (venta.error) this.fail(venta.error, 'ERR_TICKET_001');
@@ -690,6 +691,8 @@ export class SupabasePosRepository implements PosRepository {
         producto_id: string;
         cantidad: number;
         precio_unitario: number;
+        nombre_snapshot: string;
+        talla_snapshot: string;
       }>
     ).find((i) => i.producto_id === input.producto_id);
     if (!item) {
@@ -705,7 +708,7 @@ export class SupabasePosRepository implements PosRepository {
     }
 
     const montoCredito = roundMoney(item.precio_unitario * input.cantidad);
-    const vale: DevolucionVale = {
+    const dbVale = {
       id: crypto.randomUUID(),
       venta_original_id: input.venta_original_id,
       autorizado_por_admin_id: input.autorizado_por_admin_id,
@@ -718,26 +721,78 @@ export class SupabasePosRepository implements PosRepository {
       created_at: new Date().toISOString(),
     };
 
-    const { error } = await this.client.from('devoluciones_vales').insert(vale);
+    const { error } = await this.client.from('devoluciones_vales').insert(dbVale);
     if (error) this.fail(error);
 
     await this.ajustarStock(
       input.producto_id,
       input.cantidad,
-      `Devolución ${vale.codigo_vale}: ${input.motivo}`,
+      `Devolución ${dbVale.codigo_vale}: ${input.motivo}`,
       input.autorizado_por_admin_id
     );
-    return vale;
+
+    const authUser = await this.client
+      .from('usuarios')
+      .select('nombre')
+      .eq('id', input.autorizado_por_admin_id)
+      .maybeSingle();
+
+    return {
+      ...dbVale,
+      numero_ticket_origen: String(venta.data.numero_ticket ?? ''),
+      prenda_devuelta: `${input.cantidad}x ${item.nombre_snapshot} (${item.talla_snapshot})`,
+      cliente_nombre: (venta.data.clientes as { nombre?: string } | null)?.nombre,
+      autorizado_por_nombre: (authUser.data as { nombre?: string } | null)?.nombre,
+    };
+  }
+
+  private mapValeRow(row: Record<string, unknown>): DevolucionVale {
+    const ventaJoin = row.ventas as {
+      numero_ticket?: string;
+      venta_items?: Array<{ nombre_snapshot: string; talla_snapshot: string }>;
+    } | null;
+    const singleItem =
+      ventaJoin?.venta_items && ventaJoin.venta_items.length === 1 ? ventaJoin.venta_items[0] : null;
+    return {
+      ...(row as unknown as DevolucionVale),
+      numero_ticket_origen: ventaJoin?.numero_ticket,
+      prenda_devuelta: singleItem
+        ? `${singleItem.nombre_snapshot} (${singleItem.talla_snapshot})`
+        : undefined,
+      cliente_nombre: (row.clientes as { nombre?: string } | null)?.nombre,
+      autorizado_por_nombre: (row.usuarios as { nombre?: string } | null)?.nombre,
+    };
   }
 
   async buscarVale(codigoVale: string): Promise<DevolucionVale | null> {
     const { data } = await this.client
       .from('devoluciones_vales')
-      .select('*')
+      .select('*, ventas(numero_ticket, venta_items(nombre_snapshot, talla_snapshot)), clientes(nombre), usuarios(nombre)')
       .eq('codigo_vale', codigoVale.trim().toUpperCase())
       .gt('saldo_disponible', 0)
       .maybeSingle();
-    return (data as DevolucionVale) ?? null;
+    return data ? this.mapValeRow(data as Record<string, unknown>) : null;
+  }
+
+  async listValesActivos(query?: string): Promise<DevolucionVale[]> {
+    const { data, error } = await this.client
+      .from('devoluciones_vales')
+      .select('*, ventas(numero_ticket, venta_items(nombre_snapshot, talla_snapshot)), clientes(nombre), usuarios(nombre)')
+      .eq('tipo', 'SALDO_A_FAVOR')
+      .gt('saldo_disponible', 0)
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error) this.fail(error);
+    const list = (data ?? []).map((row) => this.mapValeRow(row as Record<string, unknown>));
+    const q = query?.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (v) =>
+        v.codigo_vale.toLowerCase().includes(q) ||
+        (v.numero_ticket_origen ?? '').toLowerCase().includes(q) ||
+        (v.cliente_nombre ?? '').toLowerCase().includes(q) ||
+        v.motivo.toLowerCase().includes(q)
+    );
   }
 
   async listPedidos(estadoEnvio?: EstadoEnvioPedido): Promise<PedidoTiktok[]> {
@@ -985,6 +1040,26 @@ export class SupabasePosRepository implements PosRepository {
   async imprimirCierreCaja(turno: TurnoCaja): Promise<void> {
     const config = await this.getConfig();
     if (this.hardware.printCashClose) await this.hardware.printCashClose(turno, config);
+  }
+
+  async imprimirVale(valeIdOrData: string | DevolucionVale): Promise<void> {
+    let vale: DevolucionVale | null = null;
+    if (typeof valeIdOrData === 'string') {
+      const raw = valeIdOrData.trim();
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw);
+      const q = this.client
+        .from('devoluciones_vales')
+        .select('*, ventas(numero_ticket, venta_items(nombre_snapshot, talla_snapshot)), clientes(nombre), usuarios(nombre)');
+      const { data } = await (isUuid ? q.eq('id', raw) : q.eq('codigo_vale', raw.toUpperCase())).maybeSingle();
+      vale = data ? this.mapValeRow(data as Record<string, unknown>) : null;
+    } else {
+      vale = valeIdOrData;
+    }
+    if (!vale) {
+      throw new AppError('ERR_VALE_001');
+    }
+    const config = await this.getConfig();
+    if (this.hardware.printVale) await this.hardware.printVale(vale, config);
   }
 
   async imprimirEtiquetas(items: EtiquetaPrintItem[]): Promise<void> {

@@ -324,6 +324,10 @@ export interface DevolucionVale {
   codigo_vale: string;
   motivo: string;
   created_at: string;
+  numero_ticket_origen?: string;
+  prenda_devuelta?: string;
+  cliente_nombre?: string;
+  autorizado_por_nombre?: string;
 }
 
 export interface RegistrarDevolucionInput {
@@ -464,6 +468,7 @@ export interface PosRepository {
   // Returns / Vouchers
   registrarDevolucion(input: RegistrarDevolucionInput): Promise<DevolucionVale>;
   buscarVale(codigoVale: string): Promise<DevolucionVale | null>;
+  listValesActivos(query?: string): Promise<DevolucionVale[]>;
 
   // TikTok & Shipping Orders
   listPedidos(estadoEnvio?: EstadoEnvioPedido): Promise<PedidoTiktok[]>;
@@ -499,6 +504,7 @@ export interface PosRepository {
   imprimirTicketVenta(venta: Venta): Promise<void>;
   imprimirGuiaEnvio(pedido: PedidoTiktok): Promise<void>;
   imprimirCierreCaja(turno: TurnoCaja): Promise<void>;
+  imprimirVale(valeIdOrData: string | DevolucionVale): Promise<void>;
   imprimirEtiquetas(items: EtiquetaPrintItem[]): Promise<void>;
   imprimirHtml?(html: string): Promise<void>;
   abrirGaveta(): Promise<void>;

@@ -1382,7 +1382,7 @@ export class SqlitePosStore {
     const item = this.db
       .prepare(`SELECT * FROM venta_items WHERE venta_id = ? AND producto_id = ?`)
       .get(input.venta_original_id, input.producto_id) as
-      | { precio_unitario: number; cantidad: number }
+      | { precio_unitario: number; cantidad: number; nombre_snapshot: string; talla_snapshot: string }
       | undefined;
     if (!item) {
       throw new AppError('ERR_TICKET_003', {
@@ -1398,7 +1398,7 @@ export class SqlitePosStore {
 
     const now = new Date().toISOString();
     const montoCredito = roundMoney(item.precio_unitario * input.cantidad);
-    const vale: DevolucionVale = {
+    const dbVale = {
       id: randomUUID(),
       venta_original_id: input.venta_original_id,
       autorizado_por_admin_id: input.autorizado_por_admin_id,
@@ -1417,33 +1417,126 @@ export class SqlitePosStore {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
-        vale.id,
-        vale.venta_original_id,
-        vale.autorizado_por_admin_id,
-        vale.cliente_id,
-        vale.tipo,
-        vale.monto_credito,
-        vale.saldo_disponible,
-        vale.codigo_vale,
-        vale.motivo,
-        vale.created_at
+        dbVale.id,
+        dbVale.venta_original_id,
+        dbVale.autorizado_por_admin_id,
+        dbVale.cliente_id,
+        dbVale.tipo,
+        dbVale.monto_credito,
+        dbVale.saldo_disponible,
+        dbVale.codigo_vale,
+        dbVale.motivo,
+        dbVale.created_at
       );
 
     this.ajustarStock(
       input.producto_id,
       input.cantidad,
-      `Devolución ${vale.codigo_vale}: ${input.motivo}`,
+      `Devolución ${dbVale.codigo_vale}: ${input.motivo}`,
       input.autorizado_por_admin_id
     );
-    this.enqueueSync('CREAR_DEVOLUCION', vale.id, vale);
-    return vale;
+    this.enqueueSync('CREAR_DEVOLUCION', dbVale.id, dbVale);
+
+    const cliRow = dbVale.cliente_id
+      ? (this.db.prepare(`SELECT nombre FROM clientes WHERE id = ?`).get(dbVale.cliente_id) as
+          | { nombre: string }
+          | undefined)
+      : undefined;
+    const authRow = this.db
+      .prepare(`SELECT nombre FROM usuarios WHERE id = ?`)
+      .get(dbVale.autorizado_por_admin_id) as { nombre: string } | undefined;
+
+    return {
+      ...dbVale,
+      numero_ticket_origen: String(ventaRow.numero_ticket ?? ''),
+      prenda_devuelta: `${input.cantidad}x ${item.nombre_snapshot} (${item.talla_snapshot})`,
+      cliente_nombre: cliRow?.nombre,
+      autorizado_por_nombre: authRow?.nombre,
+    };
+  }
+
+  private getValeSelectSql(whereClause: string): string {
+    return `
+      SELECT
+        d.*,
+        v.numero_ticket AS numero_ticket_origen,
+        c.nombre AS cliente_nombre,
+        u.nombre AS autorizado_por_nombre,
+        COALESCE(
+          (
+            SELECT CAST(ABS(m.cantidad_delta) AS TEXT) || 'x ' || p.nombre || ' (' || p.talla || ')'
+            FROM movimientos_inventario m
+            JOIN productos p ON p.id = m.producto_id
+            WHERE m.motivo LIKE ('Devolución ' || d.codigo_vale || ':%')
+            ORDER BY m.created_at DESC
+            LIMIT 1
+          ),
+          (
+            SELECT CASE
+              WHEN COUNT(*) = 1 THEN MAX(vi.nombre_snapshot || ' (' || vi.talla_snapshot || ')')
+              ELSE NULL
+            END
+            FROM venta_items vi
+            WHERE vi.venta_id = d.venta_original_id
+          ),
+          ''
+        ) AS prenda_devuelta
+      FROM devoluciones_vales d
+      LEFT JOIN ventas v ON v.id = d.venta_original_id
+      LEFT JOIN clientes c ON c.id = d.cliente_id
+      LEFT JOIN usuarios u ON u.id = d.autorizado_por_admin_id
+      WHERE ${whereClause}
+    `;
+  }
+
+  private mapVale(row: Record<string, unknown>): DevolucionVale {
+    return {
+      ...(row as unknown as DevolucionVale),
+      numero_ticket_origen: (row.numero_ticket_origen as string | null) ?? undefined,
+      prenda_devuelta: (row.prenda_devuelta as string | null)?.trim() || undefined,
+      cliente_nombre: (row.cliente_nombre as string | null) ?? undefined,
+      autorizado_por_nombre: (row.autorizado_por_nombre as string | null) ?? undefined,
+    };
   }
 
   buscarVale(codigoVale: string): DevolucionVale | null {
     const row = this.db
-      .prepare(`SELECT * FROM devoluciones_vales WHERE UPPER(codigo_vale) = ? AND saldo_disponible > 0`)
-      .get(codigoVale.trim().toUpperCase());
-    return (row as unknown as DevolucionVale) ?? null;
+      .prepare(this.getValeSelectSql(`UPPER(d.codigo_vale) = ? AND d.saldo_disponible > 0`))
+      .get(codigoVale.trim().toUpperCase()) as Record<string, unknown> | undefined;
+    return row ? this.mapVale(row) : null;
+  }
+
+  getValeByIdOrCode(valeIdOrCode: string): DevolucionVale | null {
+    const raw = valeIdOrCode.trim();
+    if (!raw) return null;
+    const row = this.db
+      .prepare(this.getValeSelectSql(`d.id = ? OR UPPER(d.codigo_vale) = ?`))
+      .get(raw, raw.toUpperCase()) as Record<string, unknown> | undefined;
+    return row ? this.mapVale(row) : null;
+  }
+
+  listValesActivos(query?: string): DevolucionVale[] {
+    if (query?.trim()) {
+      const t = `%${query.trim()}%`;
+      const rows = this.db
+        .prepare(
+          `${this.getValeSelectSql(
+            `d.tipo = 'SALDO_A_FAVOR' AND d.saldo_disponible > 0
+             AND (UPPER(d.codigo_vale) LIKE UPPER(?) OR COALESCE(v.numero_ticket, '') LIKE ? OR COALESCE(c.nombre, '') LIKE ? OR d.motivo LIKE ?)`
+          )} ORDER BY d.created_at DESC LIMIT 100`
+        )
+        .all(t, t, t, t) as Array<Record<string, unknown>>;
+      return rows.map((r) => this.mapVale(r));
+    }
+
+    const rows = this.db
+      .prepare(
+        `${this.getValeSelectSql(
+          `d.tipo = 'SALDO_A_FAVOR' AND d.saldo_disponible > 0`
+        )} ORDER BY d.created_at DESC LIMIT 100`
+      )
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapVale(r));
   }
 
   listPedidos(estadoEnvio?: EstadoEnvioPedido): PedidoTiktok[] {

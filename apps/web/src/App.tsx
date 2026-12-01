@@ -3,6 +3,7 @@ import { Cloud } from 'lucide-react';
 import {
   buildLabelsHtml,
   buildReceiptHtml,
+  buildValeHtml,
   createSupabasePosClient,
   SupabasePosRepository,
 } from '@yazlin/shared';
@@ -38,6 +39,9 @@ export function App() {
     return new SupabasePosRepository(client, {
       printReceipt: async (venta, config) => {
         openPrintPopup(buildReceiptHtml(venta, config));
+      },
+      printVale: async (vale, config) => {
+        openPrintPopup(buildValeHtml(vale, config));
       },
       printLabels: async (items, config) => {
         const enriched = items.map((i) => ({

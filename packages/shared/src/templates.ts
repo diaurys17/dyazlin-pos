@@ -1,5 +1,12 @@
 import { formatDateDO, formatRD, normalizeMultilineText } from './logic';
-import type { EtiquetaPrintItem, PedidoTiktok, TiendaConfig, TurnoCaja, Venta } from './types';
+import type {
+  DevolucionVale,
+  EtiquetaPrintItem,
+  PedidoTiktok,
+  TiendaConfig,
+  TurnoCaja,
+  Venta,
+} from './types';
 
 const LINE_WIDTH = 48;
 
@@ -257,6 +264,77 @@ export function buildEscPosCashClose(
 }
 
 /**
+ * Comandos ESC/POS 80mm para imprimir Vale / Nota de Crédito con estética boutique.
+ */
+export function buildValeEscPos(
+  vale: DevolucionVale,
+  config: Pick<
+    TiendaConfig,
+    'nombre_tienda' | 'eslogan' | 'telefono' | 'direccion' | 'rnc' | 'pie_ticket'
+  >
+): Uint8Array {
+  const bytes: number[] = [...ESC_POS_INIT];
+
+  bytes.push(...ESC_POS_ALIGN_CENTER, ...ESC_POS_BOLD_ON, ...ESC_POS_DOUBLE_ON);
+  pushText(bytes, '[ DY ]');
+  pushText(bytes, config.nombre_tienda);
+  bytes.push(...ESC_POS_NORMAL_SIZE, ...ESC_POS_BOLD_OFF);
+
+  if (config.eslogan) pushText(bytes, `* ${config.eslogan} *`);
+  if (config.direccion) pushText(bytes, config.direccion);
+  if (config.telefono) pushText(bytes, `Tel: ${config.telefono}`);
+  if (config.rnc) pushText(bytes, `RNC: ${config.rnc}`);
+
+  pushText(bytes, divider('='));
+  bytes.push(...ESC_POS_BOLD_ON);
+  pushText(bytes, 'VALE / NOTA DE CREDITO');
+  pushText(bytes, '');
+  bytes.push(...ESC_POS_DOUBLE_ON);
+  pushText(bytes, vale.codigo_vale);
+  pushText(bytes, `FAVOR: ${formatRD(vale.saldo_disponible)}`);
+  bytes.push(...ESC_POS_NORMAL_SIZE, ...ESC_POS_BOLD_OFF);
+
+  if (vale.monto_credito !== vale.saldo_disponible) {
+    pushText(bytes, `Monto original: ${formatRD(vale.monto_credito)}`);
+  }
+
+  bytes.push(...ESC_POS_ALIGN_LEFT);
+  pushText(bytes, divider('-'));
+  pushText(bytes, `Fecha emision: ${formatDateDO(vale.created_at)}`);
+  pushText(
+    bytes,
+    `Ticket origen: ${vale.numero_ticket_origen ?? vale.venta_original_id.slice(0, 8)}`
+  );
+  pushText(
+    bytes,
+    `Prenda devuelta: ${vale.prenda_devuelta?.trim() || 'Registrada en inventario'}`
+  );
+  if (vale.cliente_nombre) pushText(bytes, `Clienta: ${vale.cliente_nombre}`);
+  if (vale.autorizado_por_nombre) pushText(bytes, `Autorizado por: ${vale.autorizado_por_nombre}`);
+  if (vale.motivo) pushText(bytes, `Motivo: ${vale.motivo}`);
+
+  pushText(bytes, divider('-'));
+  bytes.push(...ESC_POS_ALIGN_CENTER, ...ESC_POS_BOLD_ON);
+  pushText(bytes, 'CONDICION DE USO EN CAJA');
+  bytes.push(...ESC_POS_BOLD_OFF);
+  pushText(bytes, 'Presentar este codigo al pagar');
+  pushText(bytes, 'con metodo de pago VALE en');
+  pushText(bytes, config.nombre_tienda);
+  pushText(bytes, 'No canjeable por dinero en efectivo.');
+
+  pushText(bytes, divider('='));
+  if (config.pie_ticket) {
+    for (const line of normalizeMultilineText(config.pie_ticket).split('\n')) {
+      pushText(bytes, line);
+    }
+  }
+  pushText(bytes, '');
+  pushText(bytes, '');
+  bytes.push(...ESC_POS_CUT);
+  return new Uint8Array(bytes);
+}
+
+/**
  * Comandos TSPL calibrados a 1.25" x 1.00" (31.75mm x 25.4mm) con monograma DY.
  */
 export function buildTsplLabels(
@@ -468,6 +546,59 @@ export function buildCashCloseHtml(
   <div class="line-strong"></div>
   <div style="margin-top:14px;font-size:10.5px;">Firma Cajero/a: _____________________</div>
   <div style="margin-top:16px;font-size:10.5px;">Firma Admin: &nbsp;&nbsp;&nbsp;_____________________</div>`
+  );
+}
+
+/**
+ * Vale / Nota de Crédito 80mm estilizado para impresión HTML / PDF.
+ */
+export function buildValeHtml(
+  vale: DevolucionVale,
+  config: Pick<
+    TiendaConfig,
+    'nombre_tienda' | 'eslogan' | 'telefono' | 'direccion' | 'rnc' | 'pie_ticket'
+  >
+): string {
+  const ticketOrigen = vale.numero_ticket_origen ?? vale.venta_original_id.slice(0, 8);
+  const prendaDevuelta = vale.prenda_devuelta?.trim() || 'Registrada en inventario';
+
+  return wrap80mmHtml(
+    `Vale ${vale.codigo_vale}`,
+    `
+  <div class="center">
+    <div class="monogram serif">DY</div>
+    <div class="serif" style="font-size:16px;font-weight:bold;letter-spacing:1px;">${escapeHtml(config.nombre_tienda)}</div>
+    ${config.eslogan ? `<div style="font-size:10px;letter-spacing:1.2px;text-transform:uppercase;">• ${escapeHtml(config.eslogan)} •</div>` : ''}
+    ${config.direccion ? `<div style="font-size:10px;margin-top:2px;">${escapeHtml(config.direccion)}</div>` : ''}
+    ${config.telefono ? `<div style="font-size:10px;">Tel: ${escapeHtml(config.telefono)}</div>` : ''}
+    ${config.rnc ? `<div style="font-size:10px;">RNC: ${escapeHtml(config.rnc)}</div>` : ''}
+  </div>
+  <div class="line-strong"></div>
+  <div class="center" style="font-size:12px;font-weight:900;letter-spacing:1px;">VALE / NOTA DE CRÉDITO</div>
+  <div style="border:2px solid #111;border-radius:6px;padding:8px 6px;margin:7px 0;text-align:center;">
+    <div style="font-family:Consolas,'Courier New',monospace;font-size:18px;font-weight:900;letter-spacing:1.5px;">${escapeHtml(vale.codigo_vale)}</div>
+    <div style="font-size:15px;font-weight:900;margin-top:4px;">A FAVOR: ${formatRD(vale.saldo_disponible)}</div>
+    ${
+      vale.monto_credito !== vale.saldo_disponible
+        ? `<div style="font-size:10px;margin-top:2px;">Monto original: ${formatRD(vale.monto_credito)}</div>`
+        : ''
+    }
+  </div>
+  <table>
+    <tr><td style="padding:2px 0;"><b>Fecha emisión:</b></td><td class="row-val">${escapeHtml(formatDateDO(vale.created_at))}</td></tr>
+    <tr><td style="padding:2px 0;"><b>Ticket origen:</b></td><td class="row-val">${escapeHtml(ticketOrigen)}</td></tr>
+    <tr><td style="padding:2px 0;vertical-align:top;"><b>Prenda devuelta:</b></td><td style="text-align:right;padding:2px 0 2px 6px;">${escapeHtml(prendaDevuelta)}</td></tr>
+    ${vale.cliente_nombre ? `<tr><td style="padding:2px 0;"><b>Clienta:</b></td><td class="row-val">${escapeHtml(vale.cliente_nombre)}</td></tr>` : ''}
+    ${vale.autorizado_por_nombre ? `<tr><td style="padding:2px 0;"><b>Autorizado por:</b></td><td class="row-val">${escapeHtml(vale.autorizado_por_nombre)}</td></tr>` : ''}
+    ${vale.motivo ? `<tr><td style="padding:2px 0;vertical-align:top;"><b>Motivo:</b></td><td style="text-align:right;padding:2px 0 2px 6px;">${escapeHtml(vale.motivo)}</td></tr>` : ''}
+  </table>
+  <div style="border:1px dashed #444;padding:6px;margin:8px 0;font-size:10px;line-height:1.35;text-align:center;">
+    <div style="font-weight:900;letter-spacing:0.4px;margin-bottom:2px;">CONDICIÓN DE USO EN CAJA</div>
+    Presenta este código al pagar con el método <b>VALE</b>.
+    Válido únicamente en <b>${escapeHtml(config.nombre_tienda)}</b>. No canjeable por efectivo.
+  </div>
+  <div class="line"></div>
+  <div class="center" style="font-size:10px;">${escapeHtml(normalizeMultilineText(config.pie_ticket)).replace(/\n/g, '<br/>')}</div>`
   );
 }
 

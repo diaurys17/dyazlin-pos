@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('electronPos', {
 
   registrarDevolucion: (input: unknown) => invoke('pos:registrarDevolucion', input),
   buscarVale: (codigo: string) => invoke('pos:buscarVale', codigo),
+  listValesActivos: (query?: string) => invoke('pos:listValesActivos', query),
 
   listPedidos: (estado?: string) => invoke('pos:listPedidos', estado),
   crearPedido: (input: unknown) => invoke('pos:crearPedido', input),
@@ -63,6 +64,7 @@ contextBridge.exposeInMainWorld('electronPos', {
   imprimirTicketVenta: (venta: unknown) => invoke('pos:imprimirTicketVenta', venta),
   imprimirGuiaEnvio: (pedido: unknown) => invoke('pos:imprimirGuiaEnvio', pedido),
   imprimirCierreCaja: (turno: unknown) => invoke('pos:imprimirCierreCaja', turno),
+  imprimirVale: (valeIdOrData: unknown) => invoke('pos:imprimirVale', valeIdOrData),
   imprimirEtiquetas: (items: unknown, htmlFallback?: string) =>
     invoke('pos:imprimirEtiquetas', items, htmlFallback),
   imprimirHtml: (html: string) => invoke('pos:imprimirHtml', html),

@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { RefreshCcw, Search, Ticket } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Printer, RefreshCcw, Search, Ticket } from 'lucide-react';
 import {
   AppError,
   canPerformAction,
@@ -31,10 +31,55 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [toast, setToast] = useState<UiToastState>(null);
   const [busy, setBusy] = useState(false);
+  const [valesActivos, setValesActivos] = useState<DevolucionVale[]>([]);
+  const [loadingVales, setLoadingVales] = useState(false);
+  const [valeSearch, setValeSearch] = useState('');
+  const [printingValeId, setPrintingValeId] = useState<string | null>(null);
 
   const showToast = (type: 'ok' | 'err', payload: unknown) => {
     setToast(buildToastPayload(type, payload));
     setTimeout(() => setToast(null), 4000);
+  };
+
+  const loadActiveVales = async () => {
+    setLoadingVales(true);
+    try {
+      const list = await repo.listValesActivos();
+      setValesActivos(list);
+    } catch {
+      // Silencioso en carga inicial; se reintenta al refrescar
+    } finally {
+      setLoadingVales(false);
+    }
+  };
+
+  useEffect(() => {
+    loadActiveVales().catch(() => {});
+  }, [repo]);
+
+  const filteredVales = useMemo(() => {
+    const q = valeSearch.trim().toLowerCase();
+    if (!q) return valesActivos;
+    return valesActivos.filter(
+      (v) =>
+        v.codigo_vale.toLowerCase().includes(q) ||
+        (v.numero_ticket_origen ?? '').toLowerCase().includes(q) ||
+        (v.cliente_nombre ?? '').toLowerCase().includes(q) ||
+        (v.prenda_devuelta ?? '').toLowerCase().includes(q) ||
+        v.motivo.toLowerCase().includes(q)
+    );
+  }, [valesActivos, valeSearch]);
+
+  const handlePrintVale = async (vale: DevolucionVale) => {
+    setPrintingValeId(vale.id);
+    try {
+      await repo.imprimirVale(vale);
+      showToast('ok', `Vale ${vale.codigo_vale} enviado a imprimir / PDF generado.`);
+    } catch (err) {
+      showToast('err', err);
+    } finally {
+      setPrintingValeId(null);
+    }
   };
 
   const handleSearchTicket = async (e: FormEvent) => {
@@ -68,16 +113,29 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
     if (!venta || !selectedProdId) return;
     setBusy(true);
     try {
+      const qty = Math.max(1, Number(cantidad || 1));
+      const matchedItem = (venta.items ?? []).find((i) => i.producto_id === selectedProdId);
       const vale = await repo.registrarDevolucion({
         venta_original_id: venta.id,
         autorizado_por_admin_id: adminId,
         producto_id: selectedProdId,
-        cantidad: Math.max(1, Number(cantidad || 1)),
+        cantidad: qty,
         tipo,
         motivo: motivo.trim() || 'Cambio / devolución',
       });
-      setValeGenerado(vale);
+      const enrichedVale: DevolucionVale = {
+        ...vale,
+        numero_ticket_origen: vale.numero_ticket_origen ?? venta.numero_ticket,
+        cliente_nombre: vale.cliente_nombre ?? venta.cliente_nombre,
+        prenda_devuelta:
+          vale.prenda_devuelta ??
+          (matchedItem
+            ? `${qty}x ${matchedItem.nombre_snapshot} (${matchedItem.talla_snapshot})`
+            : undefined),
+      };
+      setValeGenerado(enrichedVale);
       showToast('ok', 'Devolución registrada. Prenda devuelta al inventario.');
+      loadActiveVales().catch(() => {});
     } catch (err) {
       showToast('err', err);
     } finally {
@@ -257,6 +315,15 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
               <p className="text-boutique-secondary mt-2 text-xs">
                 La clienta puede canjear este código en Caja usando el método de pago &quot;Vale&quot;.
               </p>
+              <button
+                type="button"
+                disabled={printingValeId === valeGenerado.id}
+                onClick={() => handlePrintVale(valeGenerado)}
+                className="btn-gold mx-auto mt-4 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black disabled:opacity-50"
+              >
+                <Printer className="h-4 w-4" />
+                {printingValeId === valeGenerado.id ? 'Imprimiendo...' : 'Imprimir Vale (80mm)'}
+              </button>
             </>
           ) : (
             <p className="text-boutique-secondary mt-2 text-xs">
@@ -265,6 +332,94 @@ export function ReturnsScreen({ repo, user }: ReturnsScreenProps) {
           )}
         </div>
       )}
+
+      {/* Buscador y Listado Rápido de Vales Activos para Reimpresión */}
+      <section className="boutique-card space-y-3 rounded-2xl p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-editorial flex items-center gap-2 text-lg font-bold">
+              <Ticket className="h-4 w-4 text-[#C5A059]" />
+              Vales Activos con Saldo a Favor ({filteredVales.length})
+            </h2>
+            <p className="text-boutique-secondary text-[11px]">
+              Consulta los vales vigentes disponibles para canjear en Caja o reimprime una copia si la clienta la solicita.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadActiveVales()}
+            disabled={loadingVales}
+            title="Actualizar lista de vales"
+            className="boutique-card flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl px-3 py-2 text-xs font-bold hover:border-[#C5A059] disabled:opacity-50"
+          >
+            <RefreshCcw className={`h-4 w-4 text-[#C5A059] ${loadingVales ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+
+        <div className="relative">
+          <Search className="text-gold absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2" />
+          <input
+            value={valeSearch}
+            onChange={(e) => setValeSearch(e.target.value)}
+            placeholder="Buscar vale por código (VALE-...), ticket origen o clienta..."
+            className="boutique-input w-full rounded-xl py-2.5 pl-10 pr-4 text-xs"
+          />
+        </div>
+
+        <div className="space-y-2">
+          {filteredVales.map((v) => (
+            <div
+              key={v.id}
+              className="boutique-muted flex flex-wrap items-center justify-between gap-3 rounded-xl p-3.5 text-xs"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-sm font-black tracking-wide">{v.codigo_vale}</span>
+                  <span className="bg-gold-soft rounded-full border border-[#C5A059]/45 px-2.5 py-0.5 text-[11px] font-black text-[#A68139]">
+                    {formatRD(v.saldo_disponible)}
+                  </span>
+                  {v.monto_credito !== v.saldo_disponible && (
+                    <span className="text-boutique-secondary text-[10px]">
+                      (original: {formatRD(v.monto_credito)})
+                    </span>
+                  )}
+                </div>
+                <div className="text-boutique-secondary flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">
+                  <span>
+                    Ticket: <b>{v.numero_ticket_origen ?? v.venta_original_id.slice(0, 8)}</b>
+                  </span>
+                  {v.prenda_devuelta && <span>Prenda: {v.prenda_devuelta}</span>}
+                  {v.cliente_nombre && <span>Clienta: {v.cliente_nombre}</span>}
+                  <span>{formatDateDO(v.created_at)}</span>
+                </div>
+                {v.motivo && (
+                  <div className="text-boutique-secondary truncate text-[11px] italic">
+                    Motivo: {v.motivo}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                disabled={printingValeId === v.id}
+                onClick={() => handlePrintVale(v)}
+                className="boutique-card flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-[#C5A059]/60 px-3.5 py-2 text-xs font-bold hover:border-[#C5A059] hover:bg-[#C5A059]/10 disabled:opacity-50"
+              >
+                <Printer className="h-4 w-4 text-[#C5A059]" />
+                {printingValeId === v.id ? 'Imprimiendo...' : 'Reimprimir Vale'}
+              </button>
+            </div>
+          ))}
+
+          {!loadingVales && filteredVales.length === 0 && (
+            <p className="text-boutique-secondary py-6 text-center text-xs">
+              {valeSearch.trim()
+                ? 'No hay vales activos que coincidan con esa búsqueda.'
+                : 'No hay vales con saldo disponible en este momento.'}
+            </p>
+          )}
+        </div>
+      </section>
 
       <AdminPinModal
         open={adminModalOpen}

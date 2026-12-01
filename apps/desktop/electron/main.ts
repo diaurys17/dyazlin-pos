@@ -8,6 +8,7 @@ import {
   toAppError,
   toIpcFailureEnvelope,
   toIpcSuccessEnvelope,
+  type DevolucionVale,
   type IpcResultEnvelope,
 } from '@yazlin/shared';
 import { SqlitePosStore } from './db/sqliteRepo';
@@ -172,6 +173,7 @@ function registerIpcHandlers(): void {
     store.registrarDevolucion(i)
   );
   handlePos('pos:buscarVale', (c: string) => store.buscarVale(c));
+  handlePos('pos:listValesActivos', (q?: string) => store.listValesActivos(q));
 
   handlePos('pos:listPedidos', (est?: Parameters<SqlitePosStore['listPedidos']>[0]) =>
     store.listPedidos(est)
@@ -209,6 +211,30 @@ function registerIpcHandlers(): void {
   handlePos('pos:imprimirCierreCaja', (turno: Parameters<HardwarePrinterService['imprimirCierreCaja']>[0]) =>
     printerService.imprimirCierreCaja(turno, store.getConfig())
   );
+  handlePos('pos:imprimirVale', (valeIdOrData: string | DevolucionVale) => {
+    const resolved =
+      typeof valeIdOrData === 'string'
+        ? store.getValeByIdOrCode(valeIdOrData)
+        : (() => {
+            const dbVale = store.getValeByIdOrCode(valeIdOrData.id || valeIdOrData.codigo_vale);
+            return dbVale
+              ? {
+                  ...dbVale,
+                  ...valeIdOrData,
+                  numero_ticket_origen:
+                    valeIdOrData.numero_ticket_origen ?? dbVale.numero_ticket_origen,
+                  prenda_devuelta: valeIdOrData.prenda_devuelta ?? dbVale.prenda_devuelta,
+                  cliente_nombre: valeIdOrData.cliente_nombre ?? dbVale.cliente_nombre,
+                  autorizado_por_nombre:
+                    valeIdOrData.autorizado_por_nombre ?? dbVale.autorizado_por_nombre,
+                }
+              : valeIdOrData;
+          })();
+    if (!resolved) {
+      throw new AppError('ERR_VALE_001');
+    }
+    return printerService.imprimirVale(resolved, store.getConfig());
+  });
   handlePos(
     'pos:imprimirEtiquetas',
     (items: Parameters<HardwarePrinterService['imprimirEtiquetas']>[0], htmlFallback?: string) =>

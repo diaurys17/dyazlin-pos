@@ -90,6 +90,7 @@ export function createDesktopRepository(): PosRepository {
 
     registrarDevolucion: (i) => callIpcWithEnvelope(() => api.registrarDevolucion(i)),
     buscarVale: (c) => callIpcWithEnvelope(() => api.buscarVale(c)),
+    listValesActivos: (q) => callIpcWithEnvelope(() => api.listValesActivos(q)),
 
     listPedidos: (e) => callIpcWithEnvelope(() => api.listPedidos(e)),
     crearPedido: (i) => callIpcWithEnvelope(() => api.crearPedido(i)),
@@ -108,6 +109,7 @@ export function createDesktopRepository(): PosRepository {
     imprimirTicketVenta: (v) => callIpcWithEnvelope(() => api.imprimirTicketVenta(v)),
     imprimirGuiaEnvio: (p) => callIpcWithEnvelope(() => api.imprimirGuiaEnvio(p)),
     imprimirCierreCaja: (t) => callIpcWithEnvelope(() => api.imprimirCierreCaja(t)),
+    imprimirVale: (v) => callIpcWithEnvelope(() => api.imprimirVale(v)),
     imprimirEtiquetas: async (items) => {
       const cfg = await callIpcWithEnvelope(() => api.getConfig());
       const enriched = items.map((i) => ({

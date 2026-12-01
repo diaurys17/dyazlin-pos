@@ -15,6 +15,9 @@ import {
   buildReceiptHtml,
   buildShippingLabelHtml,
   buildTsplLabels,
+  buildValeEscPos,
+  buildValeHtml,
+  type DevolucionVale,
   type EtiquetaPrintItem,
   type PedidoTiktok,
   type PrinterOption,
@@ -213,10 +216,11 @@ Add-Type -TypeDefinition $code
 
   private async printToPdfAndSave(params: {
     html: string;
-    subFolder: 'Tickets' | 'Guias_TikTok' | 'Cuadres' | 'Etiquetas';
+    subFolder: 'Tickets' | 'Guias_TikTok' | 'Cuadres' | 'Etiquetas' | 'Vales';
     fileName: string;
     pdfOptions: PrintToPDFOptions;
     deviceName: string;
+    openAlways?: boolean;
   }): Promise<string> {
     const folderPath = join(app.getPath('documents'), ROOT_PDF_FOLDER, params.subFolder);
     mkdirSync(folderPath, { recursive: true });
@@ -245,7 +249,7 @@ Add-Type -TypeDefinition $code
       win.close();
     }
 
-    if (!app.isPackaged || /pdf/i.test(params.deviceName)) {
+    if (params.openAlways || !app.isPackaged || /pdf/i.test(params.deviceName)) {
       await shell.openPath(filePath);
     }
 
@@ -254,10 +258,11 @@ Add-Type -TypeDefinition $code
 
   private async dispatchReceiptOutput(params: {
     config: TiendaConfig;
-    subFolder: 'Tickets' | 'Guias_TikTok' | 'Cuadres';
+    subFolder: 'Tickets' | 'Guias_TikTok' | 'Cuadres' | 'Vales';
     fileName: string;
     buildHtml: () => string;
     buildEscPos: () => Uint8Array;
+    openAlways?: boolean;
   }): Promise<void> {
     const { config } = params;
     if (config.impresora_recibos_tipo === 'NETWORK_IP' && config.impresora_recibos_ip) {
@@ -272,6 +277,7 @@ Add-Type -TypeDefinition $code
         subFolder: params.subFolder,
         fileName: params.fileName,
         deviceName: printerName,
+        openAlways: params.openAlways,
         pdfOptions: {
           printBackground: true,
           pageSize: { width: 3.15, height: 11.69 },
@@ -317,6 +323,19 @@ Add-Type -TypeDefinition $code
       fileName: `Cuadre_${fechaHora}.pdf`,
       buildHtml: () => buildCashCloseHtml(turno, config),
       buildEscPos: () => buildEscPosCashClose(turno, config),
+    });
+  }
+
+  async imprimirVale(vale: DevolucionVale, config: TiendaConfig): Promise<void> {
+    const codigo = sanitizeFilePart(vale.codigo_vale, 'SIN_CODIGO');
+    const fecha = formatLocalDate(vale.created_at);
+    await this.dispatchReceiptOutput({
+      config,
+      subFolder: 'Vales',
+      fileName: `Vale_${codigo}_${fecha}.pdf`,
+      buildHtml: () => buildValeHtml(vale, config),
+      buildEscPos: () => buildValeEscPos(vale, config),
+      openAlways: true,
     });
   }
 
