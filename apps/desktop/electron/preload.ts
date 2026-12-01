@@ -71,8 +71,17 @@ contextBridge.exposeInMainWorld('electronPos', {
   imprimirHtml: (html: string) => invoke('pos:imprimirHtml', html),
   abrirGaveta: () => invoke('pos:abrirGaveta'),
 
+  getUpdaterState: () => invoke('pos:getUpdaterState'),
   checkForUpdates: () => invoke('pos:checkForUpdates'),
+  downloadUpdate: () => invoke('pos:downloadUpdate'),
   installUpdateNow: () => invoke('pos:installUpdateNow'),
+  onUpdaterStateChange: (cb: (state: unknown) => void) => {
+    const listener = (_event: unknown, state: unknown) => cb(state);
+    ipcRenderer.on('pos:updaterState', listener);
+    return () => {
+      ipcRenderer.removeListener('pos:updaterState', listener);
+    };
+  },
 
   getLocalState: (key: string) => invoke('pos:getLocalState', key),
   saveLocalState: (key: string, value: unknown) => invoke('pos:saveLocalState', key, value),

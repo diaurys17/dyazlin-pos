@@ -9,6 +9,7 @@ import {
   type IpcResultEnvelope,
   type PosRepository,
   type SandboxStatus,
+  type UpdaterState,
 } from '@yazlin/shared';
 import { renderBarcodeSvgString } from '@yazlin/ui';
 
@@ -24,6 +25,9 @@ type ElectronPosBridge = EnvelopeBridge<
     | 'logoutSession'
     | 'imprimirEtiquetas'
     | 'imprimirHtml'
+    | 'getUpdaterState'
+    | 'downloadUpdate'
+    | 'onUpdaterStateChange'
     | 'getLocalState'
     | 'saveLocalState'
     | 'seedDemoData'
@@ -39,6 +43,9 @@ type ElectronPosBridge = EnvelopeBridge<
     htmlFallback?: string
   ) => Promise<IpcResultEnvelope<void>>;
   imprimirHtml?: (html: string) => Promise<IpcResultEnvelope<void>>;
+  getUpdaterState?: () => Promise<IpcResultEnvelope<UpdaterState>>;
+  downloadUpdate?: () => Promise<IpcResultEnvelope<UpdaterState>>;
+  onUpdaterStateChange?: (cb: (state: UpdaterState) => void) => () => void;
   getLocalState?: <T = unknown>(key: string) => Promise<IpcResultEnvelope<T | null>>;
   saveLocalState?: (key: string, value: unknown) => Promise<IpcResultEnvelope<void>>;
   seedDemoData?: () => Promise<IpcResultEnvelope<DemoDataSeedResult>>;
@@ -134,8 +141,18 @@ export function createDesktopRepository(): PosRepository {
       api.imprimirHtml ? callIpcWithEnvelope(() => api.imprimirHtml!(html)) : Promise.resolve(),
     abrirGaveta: () => callIpcWithEnvelope(() => api.abrirGaveta()),
 
+    getUpdaterState: () =>
+      api.getUpdaterState
+        ? callIpcWithEnvelope(() => api.getUpdaterState!())
+        : callIpcWithEnvelope(() => api.checkForUpdates()),
     checkForUpdates: () => callIpcWithEnvelope(() => api.checkForUpdates()),
+    downloadUpdate: () =>
+      api.downloadUpdate
+        ? callIpcWithEnvelope(() => api.downloadUpdate!())
+        : callIpcWithEnvelope(() => api.checkForUpdates()),
     installUpdateNow: () => callIpcWithEnvelope(() => api.installUpdateNow()),
+    onUpdaterStateChange: (cb) =>
+      api.onUpdaterStateChange ? api.onUpdaterStateChange(cb) : () => {},
 
     getLocalState: <T>(key: string) =>
       api.getLocalState

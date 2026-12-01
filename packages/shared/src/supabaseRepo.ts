@@ -40,6 +40,7 @@ import type {
   SyncStatus,
   TiendaConfig,
   TurnoCaja,
+  UpdaterState,
   Usuario,
   Venta,
 } from './types';
@@ -1091,11 +1092,21 @@ export class SupabasePosRepository implements PosRepository {
     throw new AppError('ERR_PRINT_002');
   }
 
-  async checkForUpdates() {
+  async getUpdaterState(): Promise<UpdaterState> {
     return {
+      status: 'not-available',
       supported: false,
+      currentVersion: 'web',
       message: 'La versión web/celular siempre está actualizada automáticamente al recargar.',
     };
+  }
+
+  async checkForUpdates(): Promise<UpdaterState> {
+    return this.getUpdaterState();
+  }
+
+  async downloadUpdate(): Promise<UpdaterState> {
+    return this.getUpdaterState();
   }
 
   async installUpdateNow(): Promise<void> {

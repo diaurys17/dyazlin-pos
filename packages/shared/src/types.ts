@@ -429,6 +429,25 @@ export interface SandboxStatus {
   devToolsEnabled: boolean;
 }
 
+export type UpdaterStatus =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'not-available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error';
+
+export interface UpdaterState {
+  status: UpdaterStatus;
+  supported: boolean;
+  currentVersion: string;
+  availableVersion?: string;
+  releaseNotes?: string;
+  progressPercent?: number;
+  message: string;
+}
+
 export interface PosRepository {
   readonly mode: 'DESKTOP_OFFLINE_FIRST' | 'WEB_CLOUD';
 
@@ -517,8 +536,11 @@ export interface PosRepository {
   imprimirEtiquetas(items: EtiquetaPrintItem[]): Promise<void>;
   imprimirHtml?(html: string): Promise<void>;
   abrirGaveta(): Promise<void>;
-  checkForUpdates(): Promise<{ supported: boolean; message: string; available?: boolean; version?: string }>;
+  getUpdaterState?(): Promise<UpdaterState>;
+  checkForUpdates(): Promise<UpdaterState>;
+  downloadUpdate?(): Promise<UpdaterState>;
   installUpdateNow(): Promise<void>;
+  onUpdaterStateChange?(cb: (state: UpdaterState) => void): () => void;
 
   // Estado local del equipo (borrador de carrito / F8 en disco o IndexedDB)
   getLocalState?<T>(key: string): Promise<T | null>;

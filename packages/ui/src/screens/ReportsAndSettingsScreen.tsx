@@ -1,8 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   BarChart3,
+  CheckCircle2,
   DownloadCloud,
   Printer,
+  RefreshCw,
+  RotateCcw,
   Scale,
   Settings,
   ShieldCheck,
@@ -22,6 +25,7 @@ import {
   type ResumenReportes,
   type SandboxStatus,
   type TiendaConfig,
+  type UpdaterState,
   type Usuario,
 } from '@yazlin/shared';
 import { DevDemoToolsSection } from '../components/DevDemoToolsSection';
@@ -74,8 +78,12 @@ export function ReportsAndSettingsScreen({
   }));
   const [printers, setPrinters] = useState<PrinterOption[]>([]);
 
-  const [updateMsg, setUpdateMsg] = useState<string | null>(null);
-  const [updateReady, setUpdateReady] = useState(false);
+  const [updaterState, setUpdaterState] = useState<UpdaterState>({
+    status: 'idle',
+    supported: repo.mode === 'DESKTOP_OFFLINE_FIRST',
+    currentVersion: '1.0.0',
+    message: 'Presiona "Buscar actualización" para comprobar si hay mejoras disponibles.',
+  });
   const [toast, setToast] = useState<UiToastState>(null);
 
   const showToast = (type: 'ok' | 'err', payload: unknown) => {
@@ -108,7 +116,10 @@ export function ReportsAndSettingsScreen({
     }
     if (canConfigureSystem) {
       repo.listPrinters().then(setPrinters).catch(() => {});
+      repo.getUpdaterState?.().then(setUpdaterState).catch(() => {});
+      return repo.onUpdaterStateChange?.(setUpdaterState);
     }
+    return undefined;
   }, [repo, canSeeReports, canConfigureSystem, fechaInicio, fechaFin]);
 
   const handleSaveConfig = async (e: FormEvent) => {
@@ -123,10 +134,43 @@ export function ReportsAndSettingsScreen({
   };
 
   const handleCheckUpdate = async () => {
-    setUpdateMsg('Buscando actualizaciones...');
-    const res = await repo.checkForUpdates();
-    setUpdateMsg(res.message);
-    setUpdateReady(Boolean(res.available));
+    setUpdaterState((prev) => ({
+      ...prev,
+      status: 'checking',
+      progressPercent: undefined,
+      message: 'Buscando mejoras...',
+    }));
+    try {
+      const res = await repo.checkForUpdates();
+      setUpdaterState(res);
+    } catch (err) {
+      showToast('err', err);
+    }
+  };
+
+  const handleDownloadUpdate = async () => {
+    setUpdaterState((prev) => ({
+      ...prev,
+      status: 'downloading',
+      progressPercent: prev.progressPercent ?? 0,
+      message: 'Descargando actualización... 0%',
+    }));
+    try {
+      if (repo.downloadUpdate) {
+        const res = await repo.downloadUpdate();
+        setUpdaterState(res);
+      }
+    } catch (err) {
+      showToast('err', err);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    try {
+      await repo.installUpdateNow();
+    } catch (err) {
+      showToast('err', err);
+    }
   };
 
   if (!hasAnyAdminAccess) {
@@ -375,35 +419,120 @@ export function ReportsAndSettingsScreen({
       {subTab === 'AJUSTES' && canConfigureSystem && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <div className="boutique-card rounded-2xl p-5 shadow-xs">
-              <div className="mb-2 flex items-center gap-2">
-                <DownloadCloud className="h-5 w-5 text-[#C5A059]" />
-                <h2 className="font-editorial text-lg font-bold">
-                  Actualización del Programa (1 Clic)
-                </h2>
+            <div className="boutique-card space-y-3 rounded-2xl p-5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <DownloadCloud className="h-5 w-5 text-[#C5A059]" />
+                  <h2 className="font-editorial text-lg font-bold">
+                    Actualización del Programa (1 Clic)
+                  </h2>
+                </div>
+                <span className="boutique-muted rounded-full border border-[#C5A059]/40 px-2.5 py-0.5 text-[10px] font-bold">
+                  Versión v{updaterState.currentVersion}
+                </span>
               </div>
+
               <p className="text-boutique-secondary text-xs">
-                Cuando se agreguen nuevas funciones, presiona este botón para actualizar automáticamente.
+                Mantén el punto de venta al día sin perder tus ventas, inventario, clientes ni configuración de impresoras.
               </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCheckUpdate}
-                  className="rounded-xl bg-[#1F1E1C] px-4 py-2 text-xs font-bold text-[#FAF8F5] ring-1 ring-[#C5A059]"
-                >
-                  Buscar Actualizaciones
-                </button>
-                {updateReady && (
+
+              {/* Estado legible */}
+              <div
+                className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                  updaterState.supported &&
+                  (updaterState.status === 'downloaded' ||
+                    updaterState.status === 'not-available')
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600'
+                    : updaterState.status === 'error'
+                      ? 'border-amber-500/45 bg-amber-500/10 text-amber-600'
+                      : 'boutique-muted border-[#C5A059]/30'
+                }`}
+              >
+                <div className="flex items-center gap-2 font-bold">
+                  {updaterState.status === 'checking' && (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#C5A059]" />
+                  )}
+                  {updaterState.supported &&
+                    (updaterState.status === 'downloaded' ||
+                      updaterState.status === 'not-available') && (
+                      <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    )}
+                  <span>
+                    {!updaterState.supported
+                      ? updaterState.message
+                      : updaterState.status === 'checking'
+                        ? 'Buscando mejoras...'
+                        : updaterState.status === 'not-available'
+                          ? 'Tu sistema ya está en la última versión'
+                          : updaterState.status === 'downloaded'
+                            ? `Lista para reiniciar (v${updaterState.availableVersion ?? ''})`
+                            : updaterState.message}
+                  </span>
+                </div>
+
+                {updaterState.status === 'downloading' && (
+                  <div className="mt-2 space-y-1">
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-black/15">
+                      <div
+                        className="h-full rounded-full bg-[#C5A059] transition-all duration-200"
+                        style={{ width: `${updaterState.progressPercent ?? 0}%` }}
+                      />
+                    </div>
+                    <div className="text-boutique-secondary flex justify-between text-[11px] font-semibold">
+                      <span>Descargando paquete de actualización...</span>
+                      <span>{updaterState.progressPercent ?? 0}%</span>
+                    </div>
+                  </div>
+                )}
+
+                {updaterState.releaseNotes &&
+                  (updaterState.status === 'available' || updaterState.status === 'downloaded') && (
+                    <div className="text-boutique-secondary mt-2 whitespace-pre-line border-t border-[#C5A059]/25 pt-2 text-[11px] leading-relaxed">
+                      <b className="block text-[10px] uppercase tracking-wider text-[#A68139]">
+                        Novedades v{updaterState.availableVersion}:
+                      </b>
+                      {updaterState.releaseNotes}
+                    </div>
+                  )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {updaterState.status !== 'downloading' && updaterState.status !== 'downloaded' && (
                   <button
                     type="button"
-                    onClick={() => repo.installUpdateNow()}
-                    className="btn-gold rounded-xl px-4 py-2 text-xs font-black"
+                    disabled={updaterState.status === 'checking'}
+                    onClick={handleCheckUpdate}
+                    className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#1F1E1C] px-4 py-2 text-xs font-bold text-[#FAF8F5] ring-1 ring-[#C5A059] disabled:opacity-60"
                   >
-                    Instalar y Reiniciar Ahora
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${updaterState.status === 'checking' ? 'animate-spin' : ''}`}
+                    />
+                    {updaterState.status === 'checking' ? 'Buscando mejoras...' : 'Buscar actualización'}
+                  </button>
+                )}
+
+                {updaterState.status === 'available' && (
+                  <button
+                    type="button"
+                    onClick={handleDownloadUpdate}
+                    className="btn-gold flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black"
+                  >
+                    <DownloadCloud className="h-4 w-4" />
+                    Descargar e instalar
+                  </button>
+                )}
+
+                {updaterState.status === 'downloaded' && (
+                  <button
+                    type="button"
+                    onClick={handleInstallUpdate}
+                    className="btn-gold flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    Reiniciar y aplicar actualización
                   </button>
                 )}
               </div>
-              {updateMsg && <p className="mt-2 text-xs font-semibold">{updateMsg}</p>}
             </div>
 
             <div className="boutique-card rounded-2xl p-5 shadow-xs">

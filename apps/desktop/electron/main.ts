@@ -11,6 +11,7 @@ import {
   toIpcSuccessEnvelope,
   type DevolucionVale,
   type IpcResultEnvelope,
+  type UpdaterState,
   type Usuario,
 } from '@yazlin/shared';
 import { SqlitePosStore } from './db/sqliteRepo';
@@ -48,6 +49,161 @@ let printerService: HardwarePrinterService;
 let logger: LocalRotatingLogger;
 let activeSessionUser: Usuario | null = null;
 let sandboxDevToolsEnabled = false;
+let updaterConfigured = false;
+let updaterState: UpdaterState = {
+  status: 'idle',
+  supported: false,
+  currentVersion: '1.0.0',
+  message: 'Presiona "Buscar actualización" para comprobar si hay mejoras disponibles.',
+};
+
+function setUpdaterState(patch: Partial<UpdaterState>): UpdaterState {
+  updaterState = { ...updaterState, ...patch };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('pos:updaterState', updaterState);
+  }
+  return updaterState;
+}
+
+function formatReleaseNotes(raw: unknown): string | undefined {
+  const cleanHtml = (text: string): string =>
+    text
+      .replace(/<\/(p|div|li|h\d|br)\s*>/gi, '\n')
+      .replace(/<li[^>]*>/gi, '• ')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+  if (typeof raw === 'string') {
+    const cleaned = cleanHtml(raw);
+    return cleaned ? cleaned.slice(0, 600) : undefined;
+  }
+  if (Array.isArray(raw)) {
+    const joined = raw
+      .map((entry) => {
+        if (!entry || typeof entry !== 'object') return '';
+        const item = entry as { version?: string; note?: string | null };
+        const note = item.note ? cleanHtml(String(item.note)) : '';
+        if (!note) return '';
+        return item.version ? `v${item.version}: ${note}` : note;
+      })
+      .filter(Boolean)
+      .join('\n\n')
+      .trim();
+    return joined ? joined.slice(0, 600) : undefined;
+  }
+  return undefined;
+}
+
+function humanizeUpdaterError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  if (
+    /ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_NETWORK|socket hang up|network|offline/i.test(
+      raw
+    )
+  ) {
+    return 'No pudimos conectarnos para buscar actualizaciones. Verifica tu conexión a internet e intenta más tarde.';
+  }
+  if (
+    /404|no published versions|cannot find latest|app-update\.yml|enoent|no updates available/i.test(
+      raw
+    )
+  ) {
+    return 'Aún no hay versiones publicadas en línea. Tu sistema continúa trabajando con la versión actual.';
+  }
+  return 'No pudimos completar la actualización en este momento. Intenta de nuevo en unos minutos.';
+}
+
+function setupAutoUpdater(): void {
+  updaterState = {
+    status: 'idle',
+    supported: app.isPackaged,
+    currentVersion: app.getVersion(),
+    message: app.isPackaged
+      ? 'Presiona "Buscar actualización" para comprobar si hay mejoras disponibles.'
+      : 'Modo desarrollo: las actualizaciones automáticas aplican solo en la app instalada (.exe).',
+  };
+
+  if (updaterConfigured) return;
+  updaterConfigured = true;
+
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.logger = null;
+
+  autoUpdater.on('checking-for-update', () => {
+    setUpdaterState({
+      status: 'checking',
+      supported: app.isPackaged,
+      currentVersion: app.getVersion(),
+      progressPercent: undefined,
+      message: 'Buscando mejoras...',
+    });
+  });
+
+  autoUpdater.on('update-available', (info) => {
+    setUpdaterState({
+      status: 'available',
+      supported: true,
+      currentVersion: app.getVersion(),
+      availableVersion: info.version,
+      releaseNotes: formatReleaseNotes(info.releaseNotes),
+      progressPercent: undefined,
+      message: `Nueva versión v${info.version} disponible para descargar.`,
+    });
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    setUpdaterState({
+      status: 'not-available',
+      supported: true,
+      currentVersion: app.getVersion(),
+      availableVersion: undefined,
+      releaseNotes: undefined,
+      progressPercent: undefined,
+      message: 'Tu sistema ya está en la última versión.',
+    });
+  });
+
+  autoUpdater.on('download-progress', (progress) => {
+    const pct = Math.max(0, Math.min(100, Math.round(progress.percent ?? 0)));
+    setUpdaterState({
+      status: 'downloading',
+      supported: true,
+      currentVersion: app.getVersion(),
+      progressPercent: pct,
+      message: `Descargando actualización... ${pct}%`,
+    });
+  });
+
+  autoUpdater.on('update-downloaded', (event) => {
+    setUpdaterState({
+      status: 'downloaded',
+      supported: true,
+      currentVersion: app.getVersion(),
+      availableVersion: event.version,
+      releaseNotes: formatReleaseNotes(event.releaseNotes) ?? updaterState.releaseNotes,
+      progressPercent: 100,
+      message: `Lista para reiniciar (v${event.version}).`,
+    });
+  });
+
+  autoUpdater.on('error', (err) => {
+    logger?.error('Updater:event', err);
+    setUpdaterState({
+      status: 'error',
+      supported: app.isPackaged,
+      currentVersion: app.getVersion(),
+      progressPercent: undefined,
+      message: humanizeUpdaterError(err),
+    });
+  });
+}
 
 function canUseDevTools(): boolean {
   return !app.isPackaged || sandboxDevToolsEnabled;
@@ -271,44 +427,109 @@ function registerIpcHandlers(): void {
   handlePos('pos:imprimirHtml', (html: string) => printerService.imprimirHtmlDialogo(html));
   handlePos('pos:abrirGaveta', () => printerService.abrirGaveta(store.getConfig()));
 
+  handlePos('pos:getUpdaterState', () => updaterState);
+
   handlePos('pos:checkForUpdates', async () => {
     if (!app.isPackaged) {
-      return {
+      return setUpdaterState({
+        status: 'idle',
         supported: false,
-        available: false,
-        message: 'Modo desarrollo: el actualizador automático funciona en el instalador .exe publicado.',
-      };
+        currentVersion: app.getVersion(),
+        availableVersion: undefined,
+        releaseNotes: undefined,
+        progressPercent: undefined,
+        message:
+          'Modo desarrollo: las actualizaciones automáticas aplican solo en la app instalada (.exe).',
+      });
+    }
+    if (updaterState.status === 'downloading' || updaterState.status === 'downloaded') {
+      return updaterState;
     }
     try {
-      autoUpdater.autoDownload = true;
-      const result = await autoUpdater.checkForUpdates();
-      if (result && result.updateInfo.version !== app.getVersion()) {
-        return {
-          supported: true,
-          available: true,
-          version: result.updateInfo.version,
-          message: `Nueva versión ${result.updateInfo.version} lista para instalar.`,
-        };
-      }
-      return {
+      autoUpdater.autoDownload = false;
+      setUpdaterState({
+        status: 'checking',
         supported: true,
-        available: false,
-        message: `Ya tienes la última versión (${app.getVersion()}).`,
-      };
+        currentVersion: app.getVersion(),
+        progressPercent: undefined,
+        message: 'Buscando mejoras...',
+      });
+      const result = await autoUpdater.checkForUpdates();
+      if (!result && updaterState.status === 'checking') {
+        return setUpdaterState({
+          status: 'not-available',
+          supported: true,
+          currentVersion: app.getVersion(),
+          availableVersion: undefined,
+          releaseNotes: undefined,
+          progressPercent: undefined,
+          message: 'Tu sistema ya está en la última versión.',
+        });
+      }
+      return updaterState;
     } catch (err) {
       logger?.error('Updater:checkForUpdates', err);
-      return {
+      return setUpdaterState({
+        status: 'error',
         supported: true,
-        available: false,
-        message: 'No pudimos buscar actualizaciones en este momento. Verifica tu conexión a internet.',
-      };
+        currentVersion: app.getVersion(),
+        progressPercent: undefined,
+        message: humanizeUpdaterError(err),
+      });
+    }
+  });
+
+  handlePos('pos:downloadUpdate', async () => {
+    if (!app.isPackaged) {
+      return setUpdaterState({
+        status: 'idle',
+        supported: false,
+        currentVersion: app.getVersion(),
+        message:
+          'Modo desarrollo: las actualizaciones automáticas aplican solo en la app instalada (.exe).',
+      });
+    }
+    if (updaterState.status === 'downloading' || updaterState.status === 'downloaded') {
+      return updaterState;
+    }
+    try {
+      setUpdaterState({
+        status: 'downloading',
+        supported: true,
+        currentVersion: app.getVersion(),
+        progressPercent: 0,
+        message: 'Descargando actualización... 0%',
+      });
+      await autoUpdater.downloadUpdate();
+      return updaterState;
+    } catch (err) {
+      logger?.error('Updater:downloadUpdate', err);
+      return setUpdaterState({
+        status: 'error',
+        supported: true,
+        currentVersion: app.getVersion(),
+        progressPercent: undefined,
+        message: humanizeUpdaterError(err),
+      });
     }
   });
 
   handlePos('pos:installUpdateNow', () => {
-    if (app.isPackaged) {
-      autoUpdater.quitAndInstall();
+    if (!app.isPackaged) return;
+    if (updaterState.status !== 'downloaded') {
+      throw new AppError('ERR_GENERIC_000', {
+        message: 'Descarga la actualización antes de reiniciar.',
+      });
     }
+    logger?.info(
+      'Updater:quitAndInstall',
+      `Aplicando actualización v${updaterState.availableVersion ?? 'nueva'}`
+    );
+    syncEngine?.stop();
+    store?.close();
+    setImmediate(() => {
+      autoUpdater.quitAndInstall(false, true);
+    });
   });
 
   handlePos('pos:getLocalState', (key: string) => store.getLocalState(key));
@@ -382,6 +603,7 @@ app.whenReady().then(() => {
   syncEngine.start();
 
   printerService = new HardwarePrinterService(() => mainWindow);
+  setupAutoUpdater();
   registerIpcHandlers();
   createWindow();
 
