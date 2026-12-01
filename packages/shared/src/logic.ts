@@ -240,6 +240,17 @@ export function prepareUsuarioSave(
   }
 
   const activo = input.activo ?? existing?.activo ?? true;
+  if (!existing || rawPin.length > 0 || (activo && existing && !existing.activo)) {
+    const pinDuplicate = allUsers.find(
+      (u) => u.id !== targetId && u.pin_caja.trim() === finalPin
+    );
+    if (pinDuplicate) {
+      throw new AppError('ERR_USER_005', {
+        message: `Ese PIN ya está en uso por ${pinDuplicate.nombre} (@${pinDuplicate.username}).`,
+        hint: 'Elige un PIN numérico distinto de 4 a 6 dígitos para cada persona.',
+      });
+    }
+  }
   const esProtegido = existing?.es_protegido ?? false;
 
   if (esProtegido) {

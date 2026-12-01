@@ -23,6 +23,7 @@ import { InlineErrorBox, toUiErrorInfo } from './ErrorNotice';
 import {
   AppError,
   buildPermissionMapForRole,
+  canPerformAction,
   compactCustomPermissions,
   formatDateDO,
   generateRandomPin,
@@ -642,7 +643,16 @@ export function UserManagementPanel({
                     <button
                       type="button"
                       onClick={() => {
-                        setPin(generateRandomPin());
+                        const takenPins = new Set(
+                          usuarios
+                            .filter((u) => u.id !== editingUser?.id)
+                            .map((u) => u.pin_caja.trim())
+                        );
+                        let candidate = generateRandomPin();
+                        for (let attempt = 0; attempt < 30 && takenPins.has(candidate); attempt += 1) {
+                          candidate = generateRandomPin();
+                        }
+                        setPin(candidate);
                         setShowPin(true);
                       }}
                       className="boutique-card rounded-xl px-3 py-2 text-[11px] font-bold hover:border-[#C5A059]"
@@ -731,16 +741,19 @@ export function UserManagementPanel({
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {PERMISSION_DEFINITIONS.map((def) => {
                     const checked = rol === 'ADMIN' ? true : Boolean(permMap[def.key]);
+                    const lockedPerm =
+                      rol === 'ADMIN' ||
+                      (currentUser.rol !== 'ADMIN' && !canPerformAction(currentUser, def.key));
                     return (
                       <label
                         key={def.key}
-                        className={`boutique-card flex cursor-pointer items-start gap-2.5 rounded-xl p-2.5 text-xs ${
-                          rol === 'ADMIN' ? 'opacity-80' : 'hover:border-[#C5A059]/60'
+                        className={`boutique-card flex items-start gap-2.5 rounded-xl p-2.5 text-xs ${
+                          lockedPerm ? 'cursor-not-allowed opacity-70' : 'cursor-pointer hover:border-[#C5A059]/60'
                         }`}
                       >
                         <input
                           type="checkbox"
-                          disabled={rol === 'ADMIN'}
+                          disabled={lockedPerm}
                           checked={checked}
                           onChange={(e) =>
                             setPermMap((prev) => ({ ...prev, [def.key]: e.target.checked }))

@@ -84,11 +84,15 @@ export class SupabasePosRepository implements PosRepository {
 
   async loginWithPin(username: string, pin: string): Promise<Usuario> {
     const cleanUser = username.trim().toLowerCase();
+    const cleanPin = pin.trim();
+    if (!cleanUser || !cleanPin) {
+      throw new AppError('ERR_USER_001');
+    }
     const { data, error } = await this.client
       .from('usuarios')
       .select('*')
       .eq('username', cleanUser)
-      .eq('pin_caja', pin.trim())
+      .eq('pin_caja', cleanPin)
       .eq('activo', true)
       .single();
 
@@ -166,10 +170,12 @@ export class SupabasePosRepository implements PosRepository {
   }
 
   async verifyAdminPin(pin: string, accionRequerida?: AccionPermiso): Promise<Usuario | null> {
+    const cleanPin = pin.trim();
+    if (!cleanPin) return null;
     const { data } = await this.client
       .from('usuarios')
       .select('*')
-      .eq('pin_caja', pin.trim())
+      .eq('pin_caja', cleanPin)
       .eq('activo', true);
 
     const candidates = ((data ?? []) as Record<string, unknown>[]).map((r) => this.mapUsuario(r));

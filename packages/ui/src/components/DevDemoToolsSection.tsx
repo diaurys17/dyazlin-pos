@@ -71,7 +71,7 @@ export function DevDemoToolsSection({
         });
       }
       const res = await repo.clearDemoData();
-      const msg = `Datos demo limpiados: ${res.productosEliminados} prenda(s), ${res.clientesEliminados} clienta(s), ${res.pedidosEliminados} pedido(s) y ${res.valesEliminados} vale(s) borrados.`;
+      const msg = `Datos demo limpiados: ${res.ventasEliminadas} venta(s), ${res.turnosEliminados} turno(s), ${res.pedidosEliminados} pedido(s), ${res.valesEliminados} vale(s), ${res.productosEliminados} prenda(s) y ${res.clientesEliminados} clienta(s) borrados.`;
       setStatusMsg(msg);
       onCompleted?.(msg);
     } catch (err) {

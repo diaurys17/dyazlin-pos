@@ -662,7 +662,7 @@ export function ReportsAndSettingsScreen({
         </div>
       )}
 
-      {import.meta.env.DEV && (
+      {import.meta.env.DEV && canConfigureSystem && (
         <DevDemoToolsSection
           repo={repo}
           onCompleted={(msg) => {

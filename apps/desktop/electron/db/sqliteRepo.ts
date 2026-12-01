@@ -472,9 +472,14 @@ export class SqlitePosStore {
   }
 
   loginWithPin(username: string, pin: string): Usuario {
+    const cleanUsername = username.trim().toLowerCase();
+    const cleanPin = pin.trim();
+    if (!cleanUsername || !cleanPin) {
+      throw new AppError('ERR_USER_001');
+    }
     const row = this.db
       .prepare(`SELECT * FROM usuarios WHERE username = ? AND pin_caja = ? AND activo = 1`)
-      .get(username.trim().toLowerCase(), pin.trim()) as Record<string, unknown> | undefined;
+      .get(cleanUsername, cleanPin) as Record<string, unknown> | undefined;
     if (!row) {
       throw new AppError('ERR_USER_001');
     }
@@ -610,9 +615,11 @@ export class SqlitePosStore {
   }
 
   verifyAdminPin(pin: string, accionRequerida?: AccionPermiso): Usuario | null {
+    const cleanPin = pin.trim();
+    if (!cleanPin) return null;
     const rows = this.db
       .prepare(`SELECT * FROM usuarios WHERE pin_caja = ? AND activo = 1`)
-      .all(pin.trim()) as Record<string, unknown>[];
+      .all(cleanPin) as Record<string, unknown>[];
     const candidates = rows.map((r) => this.mapUsuario(r));
     const required = accionRequerida ?? 'VER_REPORTES_FINANCIEROS';
     return (

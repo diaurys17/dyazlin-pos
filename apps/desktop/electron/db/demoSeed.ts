@@ -474,7 +474,9 @@ export function seedDemoStoreData(db: DatabaseSync): DemoDataSeedResult {
 }
 
 /**
- * Elimina de SQLite local los registros creados por seedDemoStoreData.
+ * Elimina de SQLite local los registros creados por seedDemoStoreData y las ventas,
+ * turnos, pedidos y vales de prueba vinculados a ellos, conservando intactos
+ * tienda_config, usuarios y categorías.
  */
 export function clearDemoStoreData(db: DatabaseSync): DemoDataClearResult {
   const demoProductIds = DEMO_PRODUCTS.map((p) => p.id);
@@ -482,23 +484,38 @@ export function clearDemoStoreData(db: DatabaseSync): DemoDataClearResult {
   const demoClientIds = DEMO_CLIENTS.map((c) => c.id);
   const demoPedidoIds = DEMO_PEDIDOS.map((p) => p.id);
   const demoPedidoNumeros = DEMO_PEDIDOS.map((p) => p.numero_pedido);
+  const uniqueIds = (values: Array<string | null | undefined>): string[] =>
+    Array.from(new Set(values.filter((v): v is string => typeof v === 'string' && v.length > 0)));
 
   db.exec('BEGIN IMMEDIATE');
   try {
-    const targetProdIds = (
-      db
-        .prepare(
-          `SELECT id FROM productos WHERE id IN (${sqlPlaceholders(demoProductIds.length)}) OR UPPER(codigo_barras) IN (${sqlPlaceholders(demoBarcodes.length)})`
-        )
-        .all(...demoProductIds, ...demoBarcodes) as Array<{ id: string }>
-    ).map((r) => r.id);
+    const targetProdIds = uniqueIds(
+      (
+        db
+          .prepare(
+            `SELECT id FROM productos WHERE id IN (${sqlPlaceholders(demoProductIds.length)}) OR UPPER(codigo_barras) IN (${sqlPlaceholders(demoBarcodes.length)})`
+          )
+          .all(...demoProductIds, ...demoBarcodes) as Array<{ id: string }>
+      ).map((r) => r.id)
+    );
+
+    const pedidoClauses = [
+      `id IN (${sqlPlaceholders(demoPedidoIds.length)})`,
+      `UPPER(numero_pedido) IN (${sqlPlaceholders(demoPedidoNumeros.length)})`,
+      `cliente_id IN (${sqlPlaceholders(demoClientIds.length)})`,
+    ];
+    const pedidoParams: string[] = [...demoPedidoIds, ...demoPedidoNumeros, ...demoClientIds];
+    if (targetProdIds.length > 0) {
+      pedidoClauses.push(
+        `id IN (SELECT pedido_id FROM pedido_items WHERE producto_id IN (${sqlPlaceholders(targetProdIds.length)}))`
+      );
+      pedidoParams.push(...targetProdIds);
+    }
 
     const targetPedidoRows = db
-      .prepare(
-        `SELECT id, estado_envio FROM pedidos_tiktok WHERE id IN (${sqlPlaceholders(demoPedidoIds.length)}) OR UPPER(numero_pedido) IN (${sqlPlaceholders(demoPedidoNumeros.length)})`
-      )
-      .all(...demoPedidoIds, ...demoPedidoNumeros) as Array<{ id: string; estado_envio: string }>;
-    const targetPedidoIds = targetPedidoRows.map((r) => r.id);
+      .prepare(`SELECT id, estado_envio, venta_id FROM pedidos_tiktok WHERE ${pedidoClauses.join(' OR ')}`)
+      .all(...pedidoParams) as Array<{ id: string; estado_envio: string; venta_id: string | null }>;
+    const targetPedidoIds = uniqueIds(targetPedidoRows.map((r) => r.id));
 
     for (const ped of targetPedidoRows) {
       if (ped.estado_envio !== 'APARTADO' && ped.estado_envio !== 'EMPACADO') continue;
@@ -514,32 +531,127 @@ export function clearDemoStoreData(db: DatabaseSync): DemoDataClearResult {
       }
     }
 
+    const linkedPedidoVentaIds = uniqueIds(targetPedidoRows.map((p) => p.venta_id));
+    const seedVentaIds = uniqueIds([DEMO_VALE_VENTA_ID, ...linkedPedidoVentaIds]);
+    const ventaClauses = [
+      `id IN (${sqlPlaceholders(seedVentaIds.length)})`,
+      `cliente_id IN (${sqlPlaceholders(demoClientIds.length)})`,
+      `UPPER(COALESCE(vale_codigo_usado, '')) = UPPER(?)`,
+    ];
+    const ventaParams: string[] = [...seedVentaIds, ...demoClientIds, DEMO_VALE_CODIGO];
+    if (targetProdIds.length > 0) {
+      ventaClauses.push(
+        `id IN (SELECT venta_id FROM venta_items WHERE producto_id IN (${sqlPlaceholders(targetProdIds.length)}))`
+      );
+      ventaParams.push(...targetProdIds);
+    }
+
+    let targetVentaIds = uniqueIds(
+      (
+        db
+          .prepare(`SELECT id FROM ventas WHERE ${ventaClauses.join(' OR ')}`)
+          .all(...ventaParams) as Array<{ id: string }>
+      ).map((r) => r.id)
+    );
+
+    const valeClauses = [
+      `id = ?`,
+      `UPPER(codigo_vale) = UPPER(?)`,
+      `cliente_id IN (${sqlPlaceholders(demoClientIds.length)})`,
+    ];
+    const valeParams: string[] = [DEMO_VALE_ID, DEMO_VALE_CODIGO, ...demoClientIds];
+    if (targetVentaIds.length > 0) {
+      valeClauses.push(`venta_original_id IN (${sqlPlaceholders(targetVentaIds.length)})`);
+      valeParams.push(...targetVentaIds);
+    }
+
+    const targetValeRows = db
+      .prepare(`SELECT id, codigo_vale FROM devoluciones_vales WHERE ${valeClauses.join(' OR ')}`)
+      .all(...valeParams) as Array<{ id: string; codigo_vale: string }>;
+    const targetValeIds = uniqueIds(targetValeRows.map((v) => v.id));
+    const targetValeCodes = uniqueIds(targetValeRows.map((v) => v.codigo_vale.toUpperCase()));
+
+    if (targetValeCodes.length > 0) {
+      const extraVentaIds = (
+        db
+          .prepare(
+            `SELECT id FROM ventas WHERE UPPER(COALESCE(vale_codigo_usado, '')) IN (${sqlPlaceholders(targetValeCodes.length)})`
+          )
+          .all(...targetValeCodes) as Array<{ id: string }>
+      ).map((r) => r.id);
+      targetVentaIds = uniqueIds([...targetVentaIds, ...extraVentaIds]);
+    }
+
+    const affectedTurnoIds =
+      targetVentaIds.length > 0
+        ? uniqueIds(
+            (
+              db
+                .prepare(
+                  `SELECT DISTINCT turno_caja_id FROM ventas WHERE id IN (${sqlPlaceholders(targetVentaIds.length)}) AND turno_caja_id IS NOT NULL`
+                )
+                .all(...targetVentaIds) as Array<{ turno_caja_id: string | null }>
+            ).map((r) => r.turno_caja_id)
+          )
+        : [];
+
+    const movRefs = uniqueIds([...targetVentaIds, ...targetPedidoIds]);
     if (targetProdIds.length > 0) {
       db.prepare(
         `DELETE FROM movimientos_inventario WHERE producto_id IN (${sqlPlaceholders(targetProdIds.length)})`
       ).run(...targetProdIds);
-      db.prepare(`DELETE FROM pedido_items WHERE producto_id IN (${sqlPlaceholders(targetProdIds.length)})`).run(
-        ...targetProdIds
-      );
+    }
+    if (movRefs.length > 0) {
+      db.prepare(
+        `DELETE FROM movimientos_inventario WHERE referencia_id IN (${sqlPlaceholders(movRefs.length)})`
+      ).run(...movRefs);
     }
 
+    const valesEliminados =
+      targetValeIds.length > 0
+        ? Number(
+            db
+              .prepare(`DELETE FROM devoluciones_vales WHERE id IN (${sqlPlaceholders(targetValeIds.length)})`)
+              .run(...targetValeIds).changes
+          )
+        : 0;
+
+    if (targetVentaIds.length > 0) {
+      db.prepare(
+        `DELETE FROM venta_items WHERE venta_id IN (${sqlPlaceholders(targetVentaIds.length)})`
+      ).run(...targetVentaIds);
+    }
+    if (targetProdIds.length > 0) {
+      db.prepare(
+        `DELETE FROM venta_items WHERE producto_id IN (${sqlPlaceholders(targetProdIds.length)})`
+      ).run(...targetProdIds);
+    }
+
+    const ventasEliminadas =
+      targetVentaIds.length > 0
+        ? Number(
+            db
+              .prepare(`DELETE FROM ventas WHERE id IN (${sqlPlaceholders(targetVentaIds.length)})`)
+              .run(...targetVentaIds).changes
+          )
+        : 0;
+
+    if (targetProdIds.length > 0) {
+      db.prepare(
+        `DELETE FROM pedido_items WHERE producto_id IN (${sqlPlaceholders(targetProdIds.length)})`
+      ).run(...targetProdIds);
+    }
     let pedidosEliminados = 0;
     if (targetPedidoIds.length > 0) {
-      db.prepare(`DELETE FROM pedido_items WHERE pedido_id IN (${sqlPlaceholders(targetPedidoIds.length)})`).run(
-        ...targetPedidoIds
-      );
+      db.prepare(
+        `DELETE FROM pedido_items WHERE pedido_id IN (${sqlPlaceholders(targetPedidoIds.length)})`
+      ).run(...targetPedidoIds);
       pedidosEliminados = Number(
-        db.prepare(
-          `DELETE FROM pedidos_tiktok WHERE id IN (${sqlPlaceholders(targetPedidoIds.length)})`
-        ).run(...targetPedidoIds).changes
+        db
+          .prepare(`DELETE FROM pedidos_tiktok WHERE id IN (${sqlPlaceholders(targetPedidoIds.length)})`)
+          .run(...targetPedidoIds).changes
       );
     }
-
-    const valesEliminados = Number(
-      db
-        .prepare(`DELETE FROM devoluciones_vales WHERE id = ? OR UPPER(codigo_vale) = ?`)
-        .run(DEMO_VALE_ID, DEMO_VALE_CODIGO).changes
-    );
 
     const productosEliminados =
       targetProdIds.length > 0
@@ -552,11 +664,70 @@ export function clearDemoStoreData(db: DatabaseSync): DemoDataClearResult {
 
     const clientesEliminados = Number(
       db
-        .prepare(`DELETE FROM clientes WHERE id IN (${sqlPlaceholders(demoClientIds.length)})`)
+        .prepare(
+          `DELETE FROM clientes
+           WHERE id IN (${sqlPlaceholders(demoClientIds.length)})
+             AND id NOT IN (SELECT cliente_id FROM ventas WHERE cliente_id IS NOT NULL)
+             AND id NOT IN (SELECT cliente_id FROM pedidos_tiktok)
+             AND id NOT IN (SELECT cliente_id FROM devoluciones_vales WHERE cliente_id IS NOT NULL)`
+        )
         .run(...demoClientIds).changes
     );
 
-    const syncRecordIds = [...targetProdIds, ...demoClientIds, ...targetPedidoIds, DEMO_VALE_ID];
+    const deletedTurnoIds: string[] = [];
+    for (const turnoId of affectedTurnoIds) {
+      const remaining = (
+        db.prepare(`SELECT COUNT(*) AS c FROM ventas WHERE turno_caja_id = ?`).get(turnoId) as { c: number }
+      ).c;
+      if (remaining === 0) {
+        const deleted = Number(db.prepare(`DELETE FROM turnos_caja WHERE id = ?`).run(turnoId).changes);
+        if (deleted > 0) deletedTurnoIds.push(turnoId);
+      } else {
+        const sums = db
+          .prepare(
+            `SELECT
+               COALESCE(SUM(monto_efectivo), 0) AS ef,
+               COALESCE(SUM(monto_tarjeta), 0) AS tj,
+               COALESCE(SUM(monto_transferencia), 0) AS tr
+             FROM ventas
+             WHERE turno_caja_id = ? AND estado != 'ANULADA'`
+          )
+          .get(turnoId) as { ef: number; tj: number; tr: number };
+        db.prepare(
+          `UPDATE turnos_caja
+           SET efectivo_esperado = ?, tarjeta_esperado = ?, transferencia_esperado = ?
+           WHERE id = ?`
+        ).run(roundMoney(sums.ef), roundMoney(sums.tj), roundMoney(sums.tr), turnoId);
+      }
+    }
+
+    // Si no queda ningún registro operativo real (productos/ventas/pedidos/vales), limpiar también turnos vacíos de prueba
+    const remainingDataCount =
+      (db.prepare(`SELECT COUNT(*) AS c FROM productos`).get() as { c: number }).c +
+      (db.prepare(`SELECT COUNT(*) AS c FROM ventas`).get() as { c: number }).c +
+      (db.prepare(`SELECT COUNT(*) AS c FROM pedidos_tiktok`).get() as { c: number }).c +
+      (db.prepare(`SELECT COUNT(*) AS c FROM devoluciones_vales`).get() as { c: number }).c;
+    if (remainingDataCount === 0) {
+      const emptyTurnos = (
+        db.prepare(`SELECT id FROM turnos_caja`).all() as Array<{ id: string }>
+      ).map((r) => r.id);
+      if (emptyTurnos.length > 0) {
+        db.prepare(`DELETE FROM turnos_caja WHERE id IN (${sqlPlaceholders(emptyTurnos.length)})`).run(
+          ...emptyTurnos
+        );
+        deletedTurnoIds.push(...emptyTurnos);
+      }
+    }
+
+    const uniqueDeletedTurnos = uniqueIds(deletedTurnoIds);
+    const syncRecordIds = uniqueIds([
+      ...targetProdIds,
+      ...demoClientIds,
+      ...targetPedidoIds,
+      ...targetVentaIds,
+      ...targetValeIds,
+      ...uniqueDeletedTurnos,
+    ]);
     if (syncRecordIds.length > 0) {
       db.prepare(
         `DELETE FROM sync_queue WHERE record_id IN (${sqlPlaceholders(syncRecordIds.length)})`
@@ -569,6 +740,8 @@ export function clearDemoStoreData(db: DatabaseSync): DemoDataClearResult {
       clientesEliminados,
       pedidosEliminados,
       valesEliminados,
+      ventasEliminadas,
+      turnosEliminados: uniqueDeletedTurnos.length,
     };
   } catch (err) {
     db.exec('ROLLBACK');

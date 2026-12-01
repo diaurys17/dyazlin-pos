@@ -413,6 +413,8 @@ export interface DemoDataClearResult {
   clientesEliminados: number;
   pedidosEliminados: number;
   valesEliminados: number;
+  ventasEliminadas: number;
+  turnosEliminados: number;
 }
 
 export interface PosRepository {
